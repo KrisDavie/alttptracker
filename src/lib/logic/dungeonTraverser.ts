@@ -122,6 +122,7 @@ interface RegionExit {
 }
 
 const DEFAULT_EXIT_META: ExitMeta = { isSKDoor: false, isBKDoor: false, isPairedWithBK: false, isBidirectional: false, isOverworld: false, isBunnyImpassable: false };
+const OVERWORLD_EXIT_META: ExitMeta = { ...DEFAULT_EXIT_META, isOverworld: true };
 
 // One shared single-state set per crystal state, for evaluation contexts (which only read them).
 // Never mutate these; region state that collects crystal states uses its own sets.
@@ -256,7 +257,8 @@ export class DungeonTraverser {
         .map(([prefix]) => prefix);
       for (const [regionName, regionLogic] of Object.entries(this.regions)) {
         if (!regionLogic.exits) continue;
-        if (OVERWORLD_REGION_TYPES.has(regionLogic.type)) continue;
+        // Dungeon rooms only: "Hyrule Castle Secret Entrance" (Uncle's cave) matches the prefix but is a cave
+        if (regionLogic.type !== "Dungeon") continue;
         if (!portalPrefixes.some((p) => regionName.startsWith(p))) continue;
         const hasOverworldExit = Object.values(regionLogic.exits).some(
           (e) => e.type !== undefined && OVERWORLD_REGION_TYPES.has(e.type),
@@ -310,7 +312,12 @@ export class DungeonTraverser {
 
   /** Get cached exit metadata. Falls back to safe defaults for unknown exits. */
   private getExitMeta(regionName: string, exitName: string): ExitMeta {
-    return this.exitMeta.get(`${regionName}|${exitName}`) ?? DEFAULT_EXIT_META;
+    const meta = this.exitMeta.get(`${regionName}|${exitName}`);
+    if (meta) return meta;
+    // Metadata is precomputed for dungeon rooms only; an exit from anywhere else into the overworld must
+    // still end the dungeon traversal there
+    const to = this.regions[regionName]?.exits?.[exitName]?.to;
+    return to && OVERWORLD_REGION_TYPES.has(this.regions[to]?.type ?? "") ? OVERWORLD_EXIT_META : DEFAULT_EXIT_META;
   }
 
   /** A region's exits with their metadata (cached; the graph is never mutated after it is built). */
@@ -1237,11 +1244,20 @@ export class DungeonTraverser {
               extraContentionBranches++;
             }
           }
-        } else if (trackExtra && itemReachableViaAnyEntrance && contentionMin !== undefined && effectiveMinKeysMap.get(sourceRegion) === undefined) {
+        } else if (
+          trackExtra &&
+          itemReachableViaAnyEntrance &&
+          contentionMin !== undefined &&
+          effectiveMinKeysMap.get(sourceRegion) === undefined &&
+          !ctx.regionMinKeysUsed.has(sourceRegion)
+        ) {
           // Doors in a wing reachable ONLY via an entrance that isn't placed on
           // the tracker yet. Key logic assumes the player could find that
           // entrance and waste keys back there, so these count toward worst-case
-          // contention even at deeper key thresholds.
+          // contention even at deeper key thresholds. A wing the placed entrances
+          // reach once the big key is found (e.g. Ice Palace past its big key door)
+          // is only big-key gated: it is not a missing entrance, and can't absorb
+          // keys before the big key is in hand.
           if (!(reverseDoor && seenExtra.has(reverseDoor))) {
             seenExtra.add(doorName);
             extraContentionBranches++;

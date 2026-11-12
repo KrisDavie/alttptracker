@@ -693,4 +693,61 @@ describe("Entrance Shuffle", () => {
       expect(result.locationsLogic["Desert Palace - Big Key Chest"]).toBe("available");
     });
   });
+
+  // Rooms behind a dungeon's big key door are not an "unplaced entrance" wing: without the big key the
+  // player can't waste keys there, so they must not make the rest of the dungeon only possible
+  describe("Big key wings are not entrance-shuffle contention", () => {
+    it("keeps Ice Palace available with enough keys and no big key", () => {
+      const result = calculate(
+        gameState()
+          .withAllItems()
+          .withSettings({ entranceMode: "crossed", wildSmallKeys: "wild", wildBigKeys: true, pottery: "keys", enemyDrop: "keys" })
+          .withDungeon("ip", { smallKeys: 2, bigKey: false })
+          .withEntranceLink("Ice Palace", "Ice Palace"),
+      );
+
+      expect(result.locationsLogic["Ice Palace - Compass Chest"]).toBe("available");
+      expect(result.locationsLogic["Ice Palace - Conveyor Key Drop"]).toBe("available");
+      expect(result.locationsLogic["Ice Palace - Big Key Chest"]).toBe("available");
+      expect(result.locationsLogic["Ice Palace - Big Chest"]).toBe("unavailable");
+    });
+
+    it("still needs the keys", () => {
+      const result = calculate(
+        gameState()
+          .withAllItems()
+          .withSettings({ entranceMode: "crossed", wildSmallKeys: "wild", wildBigKeys: true, pottery: "keys", enemyDrop: "keys" })
+          .withDungeon("ip", { smallKeys: 0, bigKey: false })
+          .withEntranceLink("Ice Palace", "Ice Palace"),
+      );
+
+      expect(result.locationsLogic["Ice Palace - Compass Chest"]).not.toBe("available");
+    });
+  });
+
+  // Uncle's cave ("Hyrule Castle Secret Entrance") is a cave, not one of Hyrule Castle's dungeon entrances.
+  // Seeding it into the castle's key contention let that pass walk out into the overworld and count the
+  // key doors of every other dungeon against the castle's keys.
+  describe("Hyrule Castle key contention stays inside the castle", () => {
+    it("makes Hyrule Castle available with all of its keys", () => {
+      const result = calculate(
+        gameState()
+          .withAllItems()
+          .withSettings({ entranceMode: "crossed", wildSmallKeys: "wild", wildBigKeys: true, pottery: "keys", enemyDrop: "keys" })
+          .withDungeon("hc", { smallKeys: 4, bigKey: true })
+          .withEntranceLink("Hyrule Castle Entrance (South)", "Hyrule Castle Entrance (South)")
+          // Uncle's cave placed, so it leads back out to the overworld
+          .withEntranceLink("Pyramid Entrance", "Hyrule Castle Secret Entrance Stairs")
+          .withEntranceLink("Pyramid Hole", "Hyrule Castle Secret Entrance Drop")
+          // Other dungeons placed: their key doors must not count against the castle's keys
+          .withEntranceLink("Dam", "Desert Palace Entrance (East)")
+          .withEntranceLink("Links House", "Skull Woods Second Section Door (West)")
+          .withEntranceLink("Library", "Agahnims Tower"),
+      );
+
+      for (const location of ["Hyrule Castle - Boomerang Chest", "Hyrule Castle - Big Key Drop", "Hyrule Castle - Zelda's Chest", "Hyrule Castle - Key Rat Key Drop", "Sewers - Secret Room - Left"]) {
+        expect(result.locationsLogic[location], location).toBe("available");
+      }
+    });
+  });
 });
