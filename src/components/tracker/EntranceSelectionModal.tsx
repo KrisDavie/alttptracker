@@ -117,8 +117,8 @@ function EntranceSelectionModal() {
             <span className="text-xs font-bold text-gray-400">Light World Dungeons:</span>
             <div className="grid grid-cols-5 gap-1 w-full">
               {getEntranceButton("Hyrule Castle Entrance (South)")}
-              {getEntranceButton("Hyrule Castle Entrance (East)")}
               {getEntranceButton("Hyrule Castle Entrance (West)")}
+              {getEntranceButton("Hyrule Castle Entrance (East)")}
               {getEntranceButton("Agahnims Tower")}
               {getEntranceButton("Eastern Palace")}
             </div>
@@ -175,8 +175,8 @@ function EntranceSelectionModal() {
               {getEntranceButton("Palace of Darkness")}
               {getEntranceButton("Swamp Palace")}
               {getEntranceButton("Skull Woods First Section Door")}
-              {getEntranceButton("Skull Woods Second Section Door (East)")}
               {getEntranceButton("Skull Woods Second Section Door (West)")}
+              {getEntranceButton("Skull Woods Second Section Door (East)")}
             </div>
             <div className="grid grid-cols-5 gap-1 w-full">
               {getEntranceButton("Skull Woods Final Section")}
@@ -186,8 +186,8 @@ function EntranceSelectionModal() {
               {getEntranceButton("Turtle Rock")}
             </div>
             <div className="grid grid-cols-5 gap-1 w-full">
-              {getEntranceButton("Dark Death Mountain Ledge (East)")}
               {getEntranceButton("Dark Death Mountain Ledge (West)")}
+              {getEntranceButton("Dark Death Mountain Ledge (East)")}
               {getEntranceButton("Turtle Rock Isolated Ledge Entrance")}
               {getEntranceButton("Ganons Tower")}
             </div>
