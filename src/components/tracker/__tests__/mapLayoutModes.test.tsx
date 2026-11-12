@@ -110,12 +110,12 @@ describe("OWMap bottom-button placement", () => {
   it("vertical mode: buttons render only on the first map (DW when inverted)", () => {
     // Open: buttons on LW, none on DW
     const lwOpen = getButtonContainer(renderMap("lw", { mapMode: "vertical" }).container);
-    expect(lwOpen.querySelectorAll("button")).toHaveLength(2);
+    expect(lwOpen.querySelectorAll("button")).toHaveLength(3);
     const dwOpen = getButtonContainer(renderMap("dw", { mapMode: "vertical" }).container);
     expect(dwOpen.querySelectorAll("button")).toHaveLength(0);
     // Inverted: buttons on DW, none on LW
     const dwInv = getButtonContainer(renderMap("dw", { mapMode: "vertical", worldState: "inverted" }).container);
-    expect(dwInv.querySelectorAll("button")).toHaveLength(2);
+    expect(dwInv.querySelectorAll("button")).toHaveLength(3);
     const lwInv = getButtonContainer(renderMap("lw", { mapMode: "vertical", worldState: "inverted" }).container);
     expect(lwInv.querySelectorAll("button")).toHaveLength(0);
   });

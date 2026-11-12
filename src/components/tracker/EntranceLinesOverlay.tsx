@@ -9,7 +9,11 @@ export default function EntranceLinesOverlay() {
   const worldState = useSelector((state: RootState) => state.settings.worldState);
   const entranceMode = useSelector((state: RootState) => state.settings.entranceMode);
   const zelgaWoods = useSelector((state: RootState) => state.settings.zelgaWoods);
-  const connectionLinesMode = useSelector((state: RootState) => state.settings.connectionLinesMode);
+  // The map's eye button can hide the lines or show another mode for now, without changing the setting
+  const savedConnectionLinesMode = useSelector((state: RootState) => state.settings.connectionLinesMode);
+  const connectionLinesModeOverride = useSelector((state: RootState) => state.trackerState.connectionLinesModeOverride);
+  const connectionLinesHidden = useSelector((state: RootState) => state.trackerState.connectionLinesHidden);
+  const connectionLinesMode = connectionLinesHidden ? "none" : (connectionLinesModeOverride ?? savedConnectionLinesMode);
   const connectionLineColor = useSelector((state: RootState) => state.settings.connectionLineColor);
   const entrances = useSelector((state: RootState) => state.entrances);
 

@@ -7,11 +7,11 @@ import { locationsData, entranceLocations, locationForWorldState, type LocationD
 import { getActiveLocations, getDungeonIdForEntry, isSecondaryEntrance, isReplacedByEntrances } from "@/lib/logic/locationMapper";
 import { getEntranceGroup, isHiddenPairedDoor } from "@/lib/dropdowns";
 
-import { setSelectedEntrance, setCurrentMode, setModalOpen } from "@/store/trackerSlice";
+import { setSelectedEntrance, setCurrentMode, setModalOpen, toggleConnectionLinesHidden, cycleConnectionLinesMode } from "@/store/trackerSlice";
 import { cn } from "@/lib/utils";
 import type { Rect } from "@/lib/labelPlacement";
 import EntranceLabelOverlay from "@/components/tracker/EntranceLabelOverlay";
-import { List } from "lucide-react";
+import { Eye, EyeOff, List } from "lucide-react";
 
 interface OWMapProps {
   world?: "lw" | "dw";
@@ -26,6 +26,8 @@ function OWMap({ world = "lw" }: OWMapProps) {
   const entrances = useSelector((state: RootState) => state.entrances);
   const settings = useSelector((state: RootState) => state.settings);
   const currentMode = useSelector((state: RootState) => state.trackerState.currentMode);
+  const connectionLinesHidden = useSelector((state: RootState) => state.trackerState.connectionLinesHidden);
+  const connectionLinesModeOverride = useSelector((state: RootState) => state.trackerState.connectionLinesModeOverride);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -155,6 +157,33 @@ function OWMap({ world = "lw" }: OWMapProps) {
     </button>
   );
 
+  // Left click: show/hide the connection lines. Right click: Caves → Dungeons → All. Neither changes the saved setting.
+  const shownLinesMode = connectionLinesModeOverride ?? settings.connectionLinesMode;
+  const linesModeLabel = { none: "None", caves: "Caves", dungeons: "Dungeons", all: "All" }[shownLinesMode];
+  const connectionLinesButton = (
+    <button
+      type="button"
+      title={`${connectionLinesHidden ? "Show" : "Hide"} connection lines (${linesModeLabel}). Right click: Caves / Dungeons / All`}
+      aria-label={connectionLinesHidden ? "Show connection lines" : "Hide connection lines"}
+      aria-pressed={!connectionLinesHidden}
+      onClick={() => dispatch(toggleConnectionLinesHidden())}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        dispatch(cycleConnectionLinesMode(settings.connectionLinesMode));
+      }}
+      className={cn(
+        "flex items-center justify-center rounded border border-gray-500 bg-gray-900/80 text-gray-200 hover:bg-gray-700 hover:border-gray-300 transition-colors cursor-pointer",
+        mapMode === "compact" ? "w-5 h-5" : "w-6 h-6"
+      )}
+    >
+      {connectionLinesHidden ? (
+        <EyeOff className={cn(mapMode === "compact" ? "w-3.5 h-3.5" : "w-4.5 h-4.5")} />
+      ) : (
+        <Eye className={cn(mapMode === "compact" ? "w-3.5 h-3.5" : "w-4.5 h-4.5")} />
+      )}
+    </button>
+  );
+
   const itemEntranceButton = (
     <button
       type="button"
@@ -183,12 +212,18 @@ function OWMap({ world = "lw" }: OWMapProps) {
         ? isFirstMap && (
             <>
               {connectionListButton}
+              {connectionLinesButton}
               {itemEntranceButton}
             </>
           )
         : isFirstMap
           ? itemEntranceButton
-          : connectionListButton}
+          : (
+              <>
+                {connectionListButton}
+                {connectionLinesButton}
+              </>
+            )}
     </div>
   );
 
