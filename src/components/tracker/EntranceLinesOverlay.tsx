@@ -1,7 +1,7 @@
 import { useSelector } from "react-redux";
 import type { RootState } from "../../store/store";
 import { entranceConnectorGroups } from "../../data/entranceConnections";
-import { locationsData, entranceLocations } from "../../data/locationsData";
+import { locationsData, entranceLocations, locationForWorldState } from "../../data/locationsData";
 import { isHiddenPairedDoor } from "@/lib/dropdowns";
 
 export default function EntranceLinesOverlay() {
@@ -53,8 +53,9 @@ export default function EntranceLinesOverlay() {
   
   // Calculate absolute % coordinates based on layout
   const getCoords = (owName: string) => {
-    const loc = entranceLocations[owName] || locationsData[owName];
-    if (!loc) return null;
+    const baseLoc = entranceLocations[owName] || locationsData[owName];
+    if (!baseLoc) return null;
+    const loc = locationForWorldState(owName, baseLoc, worldState);
 
     let xPercent = (loc.x / 512) * 100;
     let yPercent = (loc.y / 512) * 100;

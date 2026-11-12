@@ -4832,3 +4832,21 @@ export const locationsData = baseLocationsData;
 export const entranceLocations: Record<string, LocationData> = Object.fromEntries(
   Object.entries(baseLocationsData).filter(([, v]) => v.entrance),
 );
+
+/**
+ * In Inverted (1.0 and 2.0) Agahnim's Tower and Ganon's Tower trade places: GT's door is on the Hyrule
+ * Castle ledge and Agahnim's Tower is on top of Dark Death Mountain. Each key maps to the entry whose
+ * map position it takes.
+ */
+const INVERTED_POSITION_SWAPS: Record<string, string> = {
+  "Castle Tower": "Ganons Tower",
+  "Agahnims Tower": "Ganons Tower",
+  "Ganons Tower": "Agahnims Tower",
+};
+
+/** A location's map position (x, y, world) for the world state; only the towers move in Inverted. */
+export function locationForWorldState(name: string, location: LocationData, worldState: string): LocationData {
+  const swapWith = (worldState === "inverted" || worldState === "inverted_1") && INVERTED_POSITION_SWAPS[name];
+  const target = swapWith ? baseLocationsData[swapWith] : undefined;
+  return target ? { ...location, x: target.x, y: target.y, world: target.world } : location;
+}

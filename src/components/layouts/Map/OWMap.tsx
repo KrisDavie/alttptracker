@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import type { RootState } from "../../../store/store";
 
 import MapLocation from "@/components/tracker/MapLocation";
-import { locationsData, entranceLocations, type LocationData } from "@/data/locationsData";
+import { locationsData, entranceLocations, locationForWorldState, type LocationData } from "@/data/locationsData";
 import { getActiveLocations, getDungeonIdForEntry, isSecondaryEntrance, isReplacedByEntrances } from "@/lib/logic/locationMapper";
 import { getEntranceGroup, isHiddenPairedDoor } from "@/lib/dropdowns";
 
@@ -63,7 +63,7 @@ function OWMap({ world = "lw" }: OWMapProps) {
   const mapObstacles: Record<string, Rect> = {};
 
   Object.keys(locationsData).map((locationKey) => {
-    const location = locationsData[locationKey];
+    const location = locationForWorldState(locationKey, locationsData[locationKey], settings.worldState);
     if (location.world !== world) return null;
     if (!bonkShuffle && location.bonk) return null;
 
@@ -110,7 +110,7 @@ function OWMap({ world = "lw" }: OWMapProps) {
 
   Object.keys(entranceLocations).map((locationKey) => {
     if (entranceMode === "none") return null;
-    const location = entranceLocations[locationKey];
+    const location = locationForWorldState(locationKey, entranceLocations[locationKey], settings.worldState);
     if (location.world !== world) return null;
     if (getEntranceGroup(locationKey, entranceMode, settings.zelgaWoods) === "vanilla") return null;
     if (locationKey.includes("Inverted") && settings.worldState === "open") return null;
