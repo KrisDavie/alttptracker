@@ -1,9 +1,11 @@
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
+import { setHoveredDungeon } from "@/store/trackerSlice";
 import type { RootState } from "../../../../store/store";
 import BossIcon from "../../../tracker/BossIcon";
 import ChestCounter from "../../../tracker/ChestCounter";
 
 function AgaOrCastleCountsSquare() {
+  const dispatch = useDispatch();
   const wildSmallKeys = useSelector((state: RootState) => state.settings.wildSmallKeys);
   const alwaysShowHCCTCounts = useSelector((state: RootState) => state.settings.alwaysShowHCCTCounts);
 
@@ -31,13 +33,17 @@ function AgaOrCastleCountsSquare() {
 
   return (
     <div className="grid grid-cols-2 w-full h-full">
-      <div className="w-full h-full text-white font-arialblack font-bold text-2xs flex items-end justify-end pb-1 pr-1">HC</div>
-      <div className="w-full h-full">
-        <ChestCounter dungeon="hc" small />
+      <div className="col-span-2 grid grid-cols-2" onMouseEnter={() => dispatch(setHoveredDungeon("hc"))} onMouseLeave={() => dispatch(setHoveredDungeon(null))}>
+        <div className="w-full h-full text-white font-arialblack font-bold text-2xs flex items-end justify-end pb-1 pr-1">HC</div>
+        <div className="w-full h-full">
+          <ChestCounter dungeon="hc" small />
+        </div>
       </div>
-      <div className="w-full h-full text-white font-arialblack font-bold text-2xs flex items-end justify-end pb-1 pr-1">CT</div>
-      <div className="w-full h-full">
-        <ChestCounter dungeon="ct" small />
+      <div className="col-span-2 grid grid-cols-2" onMouseEnter={() => dispatch(setHoveredDungeon("ct"))} onMouseLeave={() => dispatch(setHoveredDungeon(null))}>
+        <div className="w-full h-full text-white font-arialblack font-bold text-2xs flex items-end justify-end pb-1 pr-1">CT</div>
+        <div className="w-full h-full">
+          <ChestCounter dungeon="ct" small />
+        </div>
       </div>
     </div>
   );

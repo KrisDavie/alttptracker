@@ -48,18 +48,26 @@ export function TrackerSettingsTab({
               { value: "popoutVertical", label: "Popout Vertical" },
             ]}
           />
-          <SettingSelect
-            label="Connection Lines"
-            description="In entrance modes, draw lines on the map between entrances that lead into the same place. Caves draws them for multi-entrance caves (connectors), Dungeons for multi-entrance dungeons, All for both."
-            value={settings.connectionLinesMode}
-            onChange={(v) => updateSetting("connectionLinesMode", v as SettingsState["connectionLinesMode"])}
-            options={[
-              { value: "none", label: "None" },
-              { value: "caves", label: "Caves" },
-              { value: "dungeons", label: "Dungeons" },
-              { value: "all", label: "All" },
-            ]}
-          />
+          <div className="space-y-3">
+            <SettingSelect
+              label="Connection Lines"
+              description="In entrance modes, draw lines on the map between entrances that lead into the same place. Caves draws them for multi-entrance caves (connectors), Dungeons for multi-entrance dungeons, All for both."
+              value={settings.connectionLinesMode}
+              onChange={(v) => updateSetting("connectionLinesMode", v as SettingsState["connectionLinesMode"])}
+              options={[
+                { value: "none", label: "None" },
+                { value: "caves", label: "Caves" },
+                { value: "dungeons", label: "Dungeons" },
+                { value: "all", label: "All" },
+              ]}
+            />
+            <SettingSwitch
+              label="Show Connection Lines on Hover"
+              description="Always draw an entrance's connection lines while hovering it on the map, or hovering a dungeon's square on the item tracker, whatever the Connection Lines setting (including None) or the map's hide-lines button."
+              checked={settings.showConnectionLinesOnHover}
+              onChange={(v) => updateSetting("showConnectionLinesOnHover", v)}
+            />
+          </div>
           {/* Left column: Autotracking with Logic below it, beside the taller Display column */}
           <div className="space-y-4">
             <div className="space-y-2">

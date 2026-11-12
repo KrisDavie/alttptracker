@@ -24,6 +24,7 @@ function normalizeSettingsForLogic(settings: SettingsState): SettingsState {
     autotracking: false,
     includeDungeonItemsInCounter: false,
     connectionLinesMode: "none",
+    showConnectionLinesOnHover: false,
     connectionLineColor: "",
     spriteName: "",
     colouredChests: false,

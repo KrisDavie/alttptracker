@@ -3,6 +3,7 @@ import type { RootState } from "../../store/store";
 import { entranceConnectorGroups } from "../../data/entranceConnections";
 import { locationsData, entranceLocations, locationForWorldState } from "../../data/locationsData";
 import { isHiddenPairedDoor } from "@/lib/dropdowns";
+import { getDungeonIdForEntry } from "@/lib/logic/locationMapper";
 
 export default function EntranceLinesOverlay() {
   const mapMode = useSelector((state: RootState) => state.settings.mapMode);
@@ -17,7 +18,12 @@ export default function EntranceLinesOverlay() {
   const connectionLineColor = useSelector((state: RootState) => state.settings.connectionLineColor);
   const entrances = useSelector((state: RootState) => state.entrances);
 
-  if (mapMode === "off" || connectionLinesMode === "none" || entranceMode === "none") return null;
+  const showOnHover = useSelector((state: RootState) => state.settings.showConnectionLinesOnHover);
+  const hoveredMarker = useSelector((state: RootState) => state.trackerState.hoveredMarker);
+  const hoveredDungeon = useSelector((state: RootState) => state.trackerState.hoveredDungeon);
+  const hovering = showOnHover && (!!hoveredMarker || !!hoveredDungeon);
+
+  if (mapMode === "off" || entranceMode === "none" || (connectionLinesMode === "none" && !hovering)) return null;
 
   const groupedLinks = new Map<string, string[]>(); // groupId -> array of overworld location names
 
@@ -79,6 +85,19 @@ export default function EntranceLinesOverlay() {
 
   const linesToDraw: { x1: number; y1: number; x2: number; y2: number; groupType: "cave" | "dungeon"; id: string }[] = [];
 
+  // Groups the hovered entrance or dungeon belongs to
+  const hoveredGroups = new Set<string>();
+  if (hovering) {
+    for (const [groupId, owNames] of groupedLinks.entries()) {
+      if (
+        (hoveredMarker && owNames.includes(hoveredMarker)) ||
+        (hoveredDungeon && owNames.some((name) => getDungeonIdForEntry(entrances[name]?.to ?? "") === hoveredDungeon))
+      ) {
+        hoveredGroups.add(groupId);
+      }
+    }
+  }
+
   for (const [groupId, owNames] of groupedLinks.entries()) {
     let group = entranceConnectorGroups[groupId];
     if (!group && groupId.startsWith("Generic Connector")) {
@@ -87,8 +106,11 @@ export default function EntranceLinesOverlay() {
         entrances: owNames
       }
     }
-    if (connectionLinesMode === "caves" && group.type === "dungeon") continue;
-    if (connectionLinesMode === "dungeons" && group.type === "cave") continue;
+    if (!hoveredGroups.has(groupId)) {
+      if (connectionLinesMode === "none") continue;
+      if (connectionLinesMode === "caves" && group.type === "dungeon") continue;
+      if (connectionLinesMode === "dungeons" && group.type === "cave") continue;
+    }
     
     if (owNames.length >= 2) {
       const coords = owNames.map(name => getCoords(name)).filter(c => c !== null) as { x: number; y: number }[];

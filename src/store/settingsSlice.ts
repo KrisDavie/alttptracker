@@ -152,6 +152,7 @@ export interface SettingsState {
   mapMode: MapMode;
   includeDungeonItemsInCounter?: boolean;
   connectionLinesMode: "none" | "caves" | "dungeons" | "all";
+  showConnectionLinesOnHover: boolean;
   connectionLineColor: string;
   spriteName: string;
   colouredChests: boolean;
@@ -227,6 +228,7 @@ export const initialState: SettingsState = {
   includeDungeonItemsInCounter: false,
   mapMode: "normal",
   connectionLinesMode: "all",
+  showConnectionLinesOnHover: false,
   connectionLineColor: "#ff00f9ff",
   spriteName: "link",
   colouredChests: true,

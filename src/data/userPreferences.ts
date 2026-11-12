@@ -22,6 +22,7 @@ export const REMEMBERED_SETTINGS = [
   "showChestTooltips",
   "mapMode",
   "connectionLinesMode",
+  "showConnectionLinesOnHover",
   "spriteName",
   "entranceLabelsMode",
   "showInsetBossSquare",
