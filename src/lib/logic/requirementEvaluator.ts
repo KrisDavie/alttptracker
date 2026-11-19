@@ -809,6 +809,13 @@ export class RequirementEvaluator {
         if (this.options.assumeAllStaticKeys) return "available";
         // With unlimited small keys, where a small key was placed no longer matters
         if (conditionParts[1] === "smallKey" && this.hasUnlimitedSmallKeys()) return "available";
+        // A small key behind its own door (OWR allow_small) is only usable when another key opens that
+        // door first. In a dungeon whose only key is that one (Tower of Hera), the chest is then locked
+        // for good, so the placement never helps reach anything.
+        if (conditionParts[1] === "smallKey") {
+          const totals = DungeonsData[conditionParts[2]]?.totalLocations;
+          if (totals && totals.smallkeys + totals.keypots + totals.keydrops <= 1) return "unavailable";
+        }
         ctx.reasons?.add(condition);
         return "possible";
       }

@@ -3,6 +3,7 @@ import { getLogicSet } from "../logicMapper";
 import { OverworldTraverser } from "../overworldTraverser";
 import { buildEffectiveRegions } from "../regionsProvider";
 import { applyStaticKeyLogic, computeTRReachability, isStaticKeyLogicActive, selectTRVariant } from "../staticKeyLogic";
+import { RequirementEvaluator } from "../requirementEvaluator";
 import { gameState } from "./testHelpers";
 import { logic_regions } from "@/data/logic/logic_regions";
 import { formatLogicReasons } from "@/data/sequenceBreakLabels";
@@ -101,18 +102,13 @@ describe("Static Key Logic", () => {
   });
 
   describe("Placement assumptions", () => {
-    it("marks Hera's Big Key Chest possible with no keys, with the reason", () => {
-      const result = calculate(wildStatic().withDungeon("toh", { smallKeys: 0, bigKey: true }));
-      expect(result.locationsLogic["Tower of Hera - Big Key Chest"]).toBe("possible");
-      expect(result.locationReasons["Tower of Hera - Big Key Chest"]).toEqual(["assume|smallKey|toh|Tower of Hera - Big Key Chest"]);
-      expect(calculate(wildStatic().withDungeon("toh", { smallKeys: 1, bigKey: true })).locationsLogic["Tower of Hera - Big Key Chest"]).toBe("available");
+    it("marks Turtle Rock's Big Key Chest possible while its key may be inside, with the reason", () => {
+      const result = calculate(gameState().withAllItems().withSettings({ keyLogic: "static" }).withDungeon("tr", { smallKeys: 0, bigKey: true }));
+      expect(result.locationsLogic["Turtle Rock - Big Key Chest"]).toBe("possible");
+      expect(result.locationReasons["Turtle Rock - Big Key Chest"]).toContain("assume|smallKey|tr|Turtle Rock - Big Key Chest");
     });
 
     it("never depends on checked locations", () => {
-      const hera = (checks: string[]) =>
-        calculate(wildStatic().withDungeon("toh", { smallKeys: 0, bigKey: true }).withChecks(checks)).locationsLogic["Tower of Hera - Big Key Chest"];
-      expect(hera([])).toBe("possible");
-      expect(hera(["Tower of Hera - Big Key Chest", "Tower of Hera - Basement Cage", "Tower of Hera - Map Chest"])).toBe("possible");
       const mire = (checks: string[]) =>
         calculate(wildStatic().withDungeon("mm", { smallKeys: 2, bigKey: true }).withChecks(checks)).locationsLogic["Misery Mire - Big Key Chest"];
       expect(mire(["Misery Mire - Compass Chest", "Misery Mire - Big Key Chest"])).toBe(mire([]));
@@ -154,6 +150,39 @@ describe("Static Key Logic", () => {
     it("does not assume keys with wild small keys", () => {
       const result = calculate(wildStatic().withDungeon("pod", { smallKeys: 3, bigKey: true }));
       expect(result.locationReasons["Palace of Darkness - Dark Maze - Top"]).toEqual(["staticKeysOutOfLogic"]);
+    });
+  });
+
+  describe("Small key behind its own door", () => {
+    const heraBigKeyChest = "Tower of Hera - Big Key Chest";
+    const heraOtherLocations = [
+      "Tower of Hera - Map Chest",
+      "Tower of Hera - Basement Cage",
+      "Tower of Hera - Compass Chest",
+      "Tower of Hera - Big Chest",
+      "Tower of Hera - Boss",
+    ];
+
+    it("never assumes Hera's only key is in the chest it locks", () => {
+      expect(calculate(wildStatic().withDungeon("toh", { smallKeys: 0, bigKey: true })).locationsLogic[heraBigKeyChest]).toBe("unavailable");
+      expect(calculate(wildStatic().withDungeon("toh", { smallKeys: 1, bigKey: true })).locationsLogic[heraBigKeyChest]).toBe("available");
+    });
+
+    it("only leaves Hera's Big Key Chest possible while the key may be elsewhere", () => {
+      const inDungeon = gameState().withAllItems().withSettings({ keyLogic: "static" }).withDungeon("toh", { smallKeys: 0, bigKey: true });
+      const open = calculate(inDungeon);
+      expect(open.locationsLogic[heraBigKeyChest]).toBe("possible");
+      expect(open.locationReasons[heraBigKeyChest]).toEqual(["staticFindableKeys|toh|1"]);
+      expect(calculate(inDungeon.withChecks(heraOtherLocations)).locationsLogic[heraBigKeyChest]).toBe("unavailable");
+    });
+
+    it.each([
+      ["Palace of Darkness", "assume|smallKey|pod|Palace of Darkness - Big Key Chest", "possible"],
+      ["Thieves' Town (pot keys open the door)", "assume|smallKey|tt|Thieves' Town - Big Chest", "possible"],
+      ["Tower of Hera", "assume|smallKey|toh|Tower of Hera - Big Key Chest", "unavailable"],
+    ])("evaluates the placement condition in %s", (_label, condition, expected) => {
+      const evaluator = new RequirementEvaluator(wildStatic().build());
+      expect(evaluator.evaluateRequirement(condition, {})).toBe(expected);
     });
   });
 
