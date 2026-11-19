@@ -117,6 +117,17 @@ export function TrackerSettingsTab({
                 />
               </div>
             </div>
+            <div className="space-y-2">
+              <Label className="text-xs font-medium">Sessions</Label>
+              <div className="flex flex-col gap-2">
+                <SettingSwitch
+                  label="New Instance on Refresh"
+                  description="Refreshing a tracker, map or event log window starts a new session with the same preset instead of reloading the current one. The current session stays saved in Recent Sessions, and the session's other windows switch to the new one."
+                  checked={settings.newInstanceOnRefresh}
+                  onChange={(v) => updateSetting("newInstanceOnRefresh", v)}
+                />
+              </div>
+            </div>
           </div>
           <div className="space-y-2">
             <Label className="text-xs font-medium">Display</Label>

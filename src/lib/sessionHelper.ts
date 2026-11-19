@@ -87,15 +87,22 @@ function launchDirectSession(sessionId: string, urlParams: URLSearchParams) {
     }
   });
 
-  // Pre-seed settings into the redux-remember store
-  const prefix = `alttptracker_session_${sessionId}_`;
-  idbDriver.setItem(prefix + "settings", JSON.stringify(settings)).catch(() => {});
+  seedSessionStore(sessionId, settings, startingItems, presetId).catch(() => {});
+}
 
-  // Pre-seed preset state (items, checks, entrances, dungeons)
+/**
+ * Pre-seeds a new session's settings and preset state (items, checks, entrances, dungeons) into
+ * the redux-remember IndexedDB store.
+ */
+export async function seedSessionStore(sessionId: string, settings: SettingsState, startingItems: Record<string, number>, presetId?: string) {
+  const prefix = `alttptracker_session_${sessionId}_`;
+  const writes = [idbDriver.setItem(prefix + "settings", JSON.stringify(settings))];
+
   const preset = presetId ? getPresetById(presetId) : undefined;
   const presetState = buildPresetIDBState(startingItems, preset, settings);
-  if (presetState.items) idbDriver.setItem(prefix + "items", JSON.stringify(presetState.items)).catch(() => {});
-  if (presetState.checks) idbDriver.setItem(prefix + "checks", JSON.stringify(presetState.checks)).catch(() => {});
-  if (presetState.entrances) idbDriver.setItem(prefix + "entrances", JSON.stringify(presetState.entrances)).catch(() => {});
-  if (presetState.dungeons) idbDriver.setItem(prefix + "dungeons", JSON.stringify(presetState.dungeons)).catch(() => {});
+  if (presetState.items) writes.push(idbDriver.setItem(prefix + "items", JSON.stringify(presetState.items)));
+  if (presetState.checks) writes.push(idbDriver.setItem(prefix + "checks", JSON.stringify(presetState.checks)));
+  if (presetState.entrances) writes.push(idbDriver.setItem(prefix + "entrances", JSON.stringify(presetState.entrances)));
+  if (presetState.dungeons) writes.push(idbDriver.setItem(prefix + "dungeons", JSON.stringify(presetState.dungeons)));
+  await Promise.all(writes);
 }

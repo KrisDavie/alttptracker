@@ -33,6 +33,7 @@ export const REMEMBERED_SETTINGS = [
   "showKeyTotals",
   "eventLogMode",
   "logTriforcePieces",
+  "newInstanceOnRefresh",
 
   // Colours
   "appBackground",
