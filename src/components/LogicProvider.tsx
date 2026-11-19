@@ -26,6 +26,8 @@ function normalizeSettingsForLogic(settings: SettingsState): SettingsState {
     connectionLinesMode: "none",
     showConnectionLinesOnHover: false,
     newInstanceOnRefresh: false,
+    autotrackSyncItems: false,
+    autotrackSyncKeys: false,
     connectionLineColor: "",
     spriteName: "",
     colouredChests: false,

@@ -82,6 +82,14 @@ export const itemsSlice = createSlice({
         state[itemName].amount = count;
       });
     },
+    /** Applies autotracked item counts over any manual changes. */
+    syncItemsFromAutotracker: (state, action: PayloadAction<Record<string, number>>) => {
+      for (const [itemName, count] of Object.entries(action.payload)) {
+        if (state[itemName] === undefined) state[itemName] = { ...itemInitialState };
+        state[itemName].amount = count;
+        state[itemName].manuallyChanged = false;
+      }
+    },
   },
   extraReducers: (builder) => {
     builder.addCase(REMEMBER_REHYDRATED, (_state, action) => {
@@ -97,5 +105,5 @@ export const itemsSlice = createSlice({
   },
 });
 
-export const { setItemCount, incrementItemCount, updateMultipleItems, resetItems } = itemsSlice.actions;
+export const { setItemCount, incrementItemCount, updateMultipleItems, syncItemsFromAutotracker, resetItems } = itemsSlice.actions;
 export default itemsSlice.reducer;

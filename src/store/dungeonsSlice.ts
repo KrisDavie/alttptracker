@@ -150,8 +150,12 @@ export const dungeonsSlice = createSlice({
 
       state[dungeon].manuallyChanged.prize = true;
     },
-    updateDungeonState: (state, action: PayloadAction<{ dungeon: string; newState: Partial<DungeonState> }>) => {
-      const { dungeon, newState } = action.payload;
+    /**
+     * Applies autotracked dungeon state. With `sync`, the game wins over manual changes for those
+     * fields: `items` for boss defeated and prize collected, `keys` for the big key and small keys.
+     */
+    updateDungeonState: (state, action: PayloadAction<{ dungeon: string; newState: Partial<DungeonState>; sync?: { items?: boolean; keys?: boolean } }>) => {
+      const { dungeon, newState, sync } = action.payload;
       const current = state[dungeon];
 
       const filteredState = { ...newState };
@@ -162,15 +166,19 @@ export const dungeonsSlice = createSlice({
       const fields = ["bossDefeated", "bigKey", "prizeCollected", "prize"] as const;
       fields.forEach((field) => {
         if (newState[field] !== undefined) {
+          const synced = field === "bigKey" ? sync?.keys : field !== "prize" && sync?.items;
           const isManual = current.manuallyChanged[field as keyof typeof current.manuallyChanged];
 
-          if (newState[field] === current[field]) {
+          if (newState[field] === current[field] || synced) {
             current.manuallyChanged[field] = false;
           } else if (isManual) {
             delete filteredState[field];
           }
         }
       });
+
+      // The game's small key count replaces any manual adjustment
+      if (sync?.keys && newState.smallKeys !== undefined) current.manuallyChanged.smallKeys = 0;
 
       // Do we know the prize? If not, and the SRAM indicates we have the map, show map icom as long as the prize hasn't been manually changed to something else (other than unknown)
       if (!filteredState.prize && filteredState.map && (!current.manuallyChanged.prize || current.prize === "unknown")) {

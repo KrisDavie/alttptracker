@@ -9,6 +9,8 @@ export interface CheckStatus {
   logic: LogicStatus;
   manuallyChecked: boolean;
   scoutedItems: string[];
+  /** Checked by autotracking (not by hand or a preset), so it may be unchecked again if the game loses it */
+  autotracked?: boolean;
   /** Reason keys behind an "ool" (sequence breaks) or "possible" (static key assumptions) status. Only populated for those statuses. */
   oolReasons?: string[];
 }

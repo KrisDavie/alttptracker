@@ -74,6 +74,20 @@ export function TrackerSettingsTab({
               <Label className="text-xs font-medium">Autotracking</Label>
               <div className="flex flex-col gap-3">
                 <SettingSwitch label="Enable Autotracking" description="Read your items, keys, dungeon progress and checked locations from the running game through SNI or QUsb2snes, so you don't have to track by hand." checked={settings.autotracking} onChange={(v) => updateSetting("autotracking", v)} />
+                <SettingSwitch
+                  label="Always persist tracker state with Autotracking for Items and checks when matching"
+                  description="The game is the source of truth for items, defeated bosses, collected prizes and checked locations, even after you change them by hand. Locations are marked as soon as the game has them; ones you checked by hand are never unchecked, and ones autotracking checked are unchecked again if the game loses them (a reset or crash). When off, anything you change by hand stays until the game catches up to it."
+                  checked={settings.autotrackSyncItems}
+                  disabled={!settings.autotracking}
+                  onChange={(v) => updateSetting("autotrackSyncItems", v)}
+                />
+                <SettingSwitch
+                  label="Always persist tracker state with Autotracking for keys when matching"
+                  description="The game is the source of truth for small and big keys, replacing any keys you add or remove by hand. Turn this off to mark keys you don't have yet (for example to see what they would open in logic)."
+                  checked={settings.autotrackSyncKeys}
+                  disabled={!settings.autotracking}
+                  onChange={(v) => updateSetting("autotrackSyncKeys", v)}
+                />
                 <SettingSelect
                   label="Protocol"
                   description="The program the tracker talks to for autotracking: SNI (gRPC, default port 8190) or QUsb2snes (websocket, default port 23074). Changing it resets the port to that default."

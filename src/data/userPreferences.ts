@@ -45,6 +45,8 @@ export const REMEMBERED_SETTINGS = [
 
   // Gameplay
   "autotracking",
+  "autotrackSyncItems",
+  "autotrackSyncKeys",
   "sequenceBreaks",
   "assumeOldManOnCollect",
 ] as const satisfies readonly (keyof SettingsState)[];

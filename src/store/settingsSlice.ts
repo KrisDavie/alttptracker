@@ -154,6 +154,8 @@ export interface SettingsState {
   connectionLinesMode: "none" | "caves" | "dungeons" | "all";
   showConnectionLinesOnHover: boolean;
   newInstanceOnRefresh: boolean;
+  autotrackSyncItems: boolean;
+  autotrackSyncKeys: boolean;
   connectionLineColor: string;
   spriteName: string;
   colouredChests: boolean;
@@ -231,6 +233,8 @@ export const initialState: SettingsState = {
   connectionLinesMode: "all",
   showConnectionLinesOnHover: false,
   newInstanceOnRefresh: false,
+  autotrackSyncItems: true,
+  autotrackSyncKeys: true,
   connectionLineColor: "#ff00f9ff",
   spriteName: "link",
   colouredChests: true,

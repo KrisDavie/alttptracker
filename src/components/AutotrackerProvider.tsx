@@ -10,9 +10,10 @@ import { locationsData } from "@/data/locationsData";
 import { ALL_SRAM_LOCATIONS_MAP, INVENTORY_LOCATIONS, PENDANT_MASKS, CRYSTAL_MASKS, DUNGEON_PRIZE_MASKS } from "@/data/sramLocations";
 import { getAllPossibleLocations } from "@/lib/logic/locationMapper";
 import { updateMultipleLocations, type CheckStatus } from "@/store/checksSlice";
-import { updateMultipleItems } from "@/store/itemsSlice";
+import { syncItemsFromAutotracker, updateMultipleItems } from "@/store/itemsSlice";
 import { updateDungeonState, type DungeonState } from "@/store/dungeonsSlice";
 import { addEvent } from "@/store/eventLogSlice";
+import { autotrackedLocationState } from "@/lib/autotrackSync";
 import { qusb2snesRequest, qusb2snesBinaryRequest, qusb2snesSend } from "@/lib/qusb2snes";
 
 interface AutotrackerProviderProps {
@@ -261,21 +262,24 @@ export const AutotrackerProvider: React.FC<AutotrackerProviderProps> = ({ childr
     const VERSION = Number(romName?.slice(2, 5))
 
 
+    // With these on, the game wins over manual changes (see dungeonsSlice updateDungeonState)
+    const syncItems = settings.autotrackSyncItems;
+    const syncKeys = settings.autotrackSyncKeys;
+
     // Item locations — use ALL possible locations for autotracking
     // (we want to track anything the player picks up, even if settings don't show it)
     Object.keys(locationsData).forEach((entryKey) => {
       getAllPossibleLocations(entryKey).forEach((locInfo) => {
         const itemLoc = locInfo.name;
         const locationState = checksRef.current[itemLoc];
-        if (!locationState || locationState.manuallyChecked || locationState.checked) return;
+        if (!locationState) return;
 
         const sramLoc = ALL_SRAM_LOCATIONS_MAP[itemLoc];
         const val = sramLoc ? getWord(sramLoc.wramAddress) : null;
         if (val === null) return;
 
-        if ((val & sramLoc!.mask) !== 0) {
-          updates[itemLoc] = { ...locationState, checked: true, manuallyChecked: false };
-        }
+        const update = autotrackedLocationState(locationState, (val & sramLoc!.mask) !== 0, syncItems);
+        if (update) updates[itemLoc] = update;
       });
     });
 
@@ -307,11 +311,13 @@ export const AutotrackerProvider: React.FC<AutotrackerProviderProps> = ({ childr
         case "bow": {
           const bits = val & 0xc0;
           if (bits !== 0) itemUpdates["bow"] = bits === 0x40 ? 2 : bits === 0x80 ? 3 : 4;
+          else if (syncItems) itemUpdates["bow"] = 0;
           break;
         }
         case "boomerang": {
           const bits = val & 0xc0;
           if (bits !== 0) itemUpdates["boomerang"] = bits === 0x80 ? 1 : bits === 0x40 ? 2 : 3;
+          else if (syncItems) itemUpdates["boomerang"] = 0;
           break;
         }
         case "bombs": itemUpdates["bomb"] = val > 0 ? 1 : 0; break;
@@ -418,9 +424,9 @@ export const AutotrackerProvider: React.FC<AutotrackerProviderProps> = ({ childr
     }
 
     if (Object.keys(updates).length > 0) dispatch(updateMultipleLocations(updates));
-    if (Object.keys(itemUpdates).length > 0) dispatch(updateMultipleItems(itemUpdates));
+    if (Object.keys(itemUpdates).length > 0) dispatch(syncItems ? syncItemsFromAutotracker(itemUpdates) : updateMultipleItems(itemUpdates));
     Object.entries(dungeonUpdates).forEach(([dungeon, newState]) => {
-      if (Object.keys(newState).length > 0) dispatch(updateDungeonState({ dungeon, newState }));
+      if (Object.keys(newState).length > 0) dispatch(updateDungeonState({ dungeon, newState, sync: { items: syncItems, keys: syncKeys } }));
     });
   }, [autoTrackingData, romName, dispatch, settings]);
 
