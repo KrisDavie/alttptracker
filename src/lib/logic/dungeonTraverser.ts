@@ -38,7 +38,7 @@
  *   for the lifetime of this instance (state is immutable per traverse pass).
  */
 
-import { type CrystalSwitchState, type ExitLogic, type GameState, type LinkState, type LogicState, type LogicStatus, type RegionLogic } from "@/data/logic/logicTypes";
+import { type CrystalSwitchState, type ExitLogic, type GameState, type LinkState, type LogicState, type LogicStatus, type RegionLogic, type WorldLogic } from "@/data/logic/logicTypes";
 import type { LogicSet } from "./logicMapper";
 import { RequirementEvaluator, type EvaluationContext, type StaticKeyRuntime } from "./requirementEvaluator";
 import { getLogicStateForWorld, createAllItemsState, isBetterStatus, minimumStatus, combineLinkStates } from "./logicHelpers";
@@ -57,10 +57,17 @@ export interface DungeonRegionState {
 export interface DungeonTraversalResult {
   regionStatuses: Map<string, DungeonRegionState>; // Internal region statuses
   externalExits: Map<string, { to: string; status: LogicStatus; linkState: LinkState; keysUsedToReach: number }>; // Dungeon -> Overworld exits
-  bigKeyGatedRegions: Set<string>; // Regions only reachable via big key doors
-  smallKeyGatedRegions: Set<string>; // Regions only reachable via small key doors (from usable entries)
-  /** Small-key-gated regions that another, not yet usable, entry reaches without small keys: a key may be inside */
+  /** Regions that only an entry the player can't use yet reaches without small keys: a key may be inside */
   smallKeyAltAccessRegions: Set<string>;
+  /** Big key / small key gated regions for the key inference, computed on first call per key type (it's costly) */
+  keyGating: (keyType: "bigKey" | "smallKey") => KeyGating;
+}
+
+export interface KeyGating {
+  /** Regions only reachable via that key type's doors (small keys: from the usable entries) */
+  gated: Set<string>;
+  /** Gated regions reachable without the key through out-of-logic exits, with their reasons */
+  oolAccess: Map<string, string[]>;
 }
 
 interface DungeonContext {
@@ -123,6 +130,8 @@ interface RegionExit {
 
 const DEFAULT_EXIT_META: ExitMeta = { isSKDoor: false, isBKDoor: false, isPairedWithBK: false, isBidirectional: false, isOverworld: false, isBunnyImpassable: false };
 const OVERWORLD_EXIT_META: ExitMeta = { ...DEFAULT_EXIT_META, isOverworld: true };
+// Whether a rule references canReach (keyed by the rule object, shared by all traversers)
+const dependsOnReachCache = new WeakMap<WorldLogic, boolean>();
 
 // One shared single-state set per crystal state, for evaluation contexts (which only read them).
 // Never mutate these; region state that collects crystal states uses its own sets.
@@ -131,6 +140,7 @@ const SINGLE_CRYSTAL_STATE: Record<CrystalSwitchState, Set<CrystalSwitchState>> 
   blue: new Set(["blue"]),
   unknown: new Set(["unknown"]),
 };
+const BOTH_CRYSTAL_STATES: Set<CrystalSwitchState> = new Set(["orange", "blue"]);
 const sharedExitMetaCache = new WeakMap<object, Map<string, SharedExitMeta>>();
 
 /** Per-graph cache of computeAllEntranceRegions results, keyed "dungeonId|entranceActive". */
@@ -476,71 +486,247 @@ export class DungeonTraverser {
       }
     }
 
-    const { bigKeyGated, smallKeyGated, smallKeyAltAccess } = this.computeKeyGatedRegions(ctx, entryRegions, entryStatus);
-
     return {
       regionStatuses: ctx.reachable,
       externalExits,
-      bigKeyGatedRegions: bigKeyGated,
-      smallKeyGatedRegions: smallKeyGated,
-      smallKeyAltAccessRegions: smallKeyAltAccess,
+      smallKeyAltAccessRegions: this.computeSmallKeyAltAccess(ctx, entryRegions, entryStatus),
+      keyGating: this.computeKeyGatedRegions(ctx, entryRegions, entryStatus, keyCountingEvaluator),
     };
   }
 
+  /** Regions reachable from the entries by layout alone: every exit passes except the skipped key door type. */
+  private structurallyReachableWithout(ctx: DungeonContext, entryRegions: Map<string, { linkState: LinkState }>, entryStatus: Map<string, LogicStatus>, skipBKDoors: boolean, usableEntriesOnly: boolean): Set<string> {
+    const reached = new Set<string>();
+    const queue: string[] = [];
+    for (const [regionName] of entryRegions) {
+      if (usableEntriesOnly && entryStatus.get(regionName) === "unavailable") continue;
+      if (ctx.reachable.has(regionName)) {
+        reached.add(regionName);
+        queue.push(regionName);
+      }
+    }
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const { exit, meta } of this.getRegionExits(current)) {
+        if (!exit.to) continue;
+        if (meta.isOverworld || !ctx.reachable.has(exit.to) || reached.has(exit.to)) continue;
+        if (skipBKDoors ? meta.isBKDoor : meta.isSKDoor) continue;
+        reached.add(exit.to);
+        queue.push(exit.to);
+      }
+    }
+    return reached;
+  }
+
   /**
-   * Single BFS from entry regions computing both BK-gated and SK-gated region sets.
-   * A region is X-gated if it's only reachable through an exit requiring key type X.
+   * Small key doors' regions that only an entry the player can't use yet reaches without small keys
+   * (e.g. HC Secret Room via the Sanctuary Grave drop without a glove): the key may be inside.
+   */
+  private computeSmallKeyAltAccess(ctx: DungeonContext, entryRegions: Map<string, { linkState: LinkState }>, entryStatus: Map<string, LogicStatus>): Set<string> {
+    const usable = this.structurallyReachableWithout(ctx, entryRegions, entryStatus, false, true);
+    const altAccess = new Set<string>();
+    for (const regionName of this.structurallyReachableWithout(ctx, entryRegions, entryStatus, false, false)) {
+      if (!usable.has(regionName)) altAccess.add(regionName);
+    }
+    return altAccess;
+  }
+
+  /**
+   * Regions behind big key / small key doors, for the key inference of non-wild keys. Rooms are first
+   * classified by layout (behind a key door or not). Then, with what the player can actually do (items,
+   * crystal state): rooms reachable without the key are not gated, counting small key doors that the
+   * dungeon's fixed keys (unshuffled key drops and pot keys) always open (enough of them for every door
+   * the key-counting inventory could reach, as in the key contention analysis); rooms reachable only with it
+   * are gated, even if the layout has a way around that needs items the player lacks (Ice Palace's
+   * hookshot balcony). Rooms the player can't reach either way stay classified by layout.
+   * Gated rooms reachable without the key through out-of-logic exits come with those exits' reasons.
    */
   private computeKeyGatedRegions(
     ctx: DungeonContext,
     entryRegions: Map<string, { linkState: LinkState }>,
     entryStatus: Map<string, LogicStatus>,
-  ): { bigKeyGated: Set<string>; smallKeyGated: Set<string>; smallKeyAltAccess: Set<string> } {
-    // BFS from entry regions that refuses to traverse the given key-door type;
-    // any reachable region NOT visited is gated behind that key type.
-    const bfsSkippingDoorType = (skipBKDoors: boolean, usableEntriesOnly = false): Set<string> => {
-      const reached = new Set<string>();
-      const queue: string[] = [];
-      for (const [regionName] of entryRegions) {
-        if (usableEntriesOnly && entryStatus.get(regionName) === "unavailable") continue;
-        if (ctx.reachable.has(regionName)) {
-          reached.add(regionName);
-          queue.push(regionName);
-        }
+    keyCountingEvaluator: RequirementEvaluator,
+  ): (keyType: "bigKey" | "smallKey") => KeyGating {
+    // Whether an exit's rule can change as more rooms are reached (canReach), so a failed one is retried
+    const dependsOnReach = (requirements: WorldLogic): boolean => {
+      let cached = dependsOnReachCache.get(requirements);
+      if (cached === undefined) {
+        cached = JSON.stringify(requirements).includes("canReach|");
+        dependsOnReachCache.set(requirements, cached);
       }
-      while (queue.length > 0) {
-        const current = queue.shift()!;
-        const regionLogic = this.regions[current];
-        if (!regionLogic?.exits) continue;
-        for (const { exit, meta } of this.getRegionExits(current)) {
-          if (!exit.to) continue;
-          if (meta.isOverworld || !ctx.reachable.has(exit.to) || reached.has(exit.to)) continue;
-          if (skipBKDoors ? meta.isBKDoor : meta.isSKDoor) continue;
-          reached.add(exit.to);
-          queue.push(exit.to);
-        }
-      }
-      return reached;
+      return cached;
     };
 
-    const reachableNoBK = bfsSkippingDoorType(true);
-    // Small keys: gated relative to the entries the player can use now. A region that only an
-    // unusable entry reaches without keys (e.g. HC Secret Room via the Sanctuary Grave drop without a
-    // glove) is still behind a key door for the player, and may hold the very key that opens it.
-    const reachableNoSKAnyEntry = bfsSkippingDoorType(false);
-    const reachableNoSK = bfsSkippingDoorType(false, true);
+    // Regions reachable without passing the given key door type. With allowOol, also through
+    // out-of-logic exits: those regions map to the reasons of the exits on the way (empty when the
+    // region is reachable in logic).
+    const searches = new Map<string, Map<string, Set<string>>>();
+    const allEntriesUsable = [...entryRegions.keys()].every((regionName) => entryStatus.get(regionName) !== "unavailable");
+    const reachWithout = (doorType: "bigKey" | "smallKey" | "none", usableEntriesOnly: boolean, allowOol: boolean): Map<string, Set<string>> => {
+      const searchKey = `${doorType}|${usableEntriesOnly && !allEntriesUsable}|${allowOol}`;
+      if (!searches.has(searchKey)) searches.set(searchKey, search(doorType, usableEntriesOnly, allowOol));
+      return searches.get(searchKey)!;
+    };
+    const search = (doorType: "bigKey" | "smallKey" | "none", usableEntriesOnly: boolean, allowOol: boolean): Map<string, Set<string>> => {
+      const reached = new Map<string, Set<string>>(); // "region|crystalState" -> reasons
+      const regions = new Map<string, Set<string>>();
+      const queue: string[] = [];
+      const visit = (region: string, crystalState: CrystalSwitchState, reasons: Set<string>) => {
+        const key = `${region}|${crystalState}`;
+        const existing = reached.get(key);
+        // Reached again: only an in-logic path to an out-of-logic room changes anything
+        if (existing && (existing.size === 0 || reasons.size > 0)) return;
+        reached.set(key, reasons);
+        queue.push(key);
+        if (!regions.has(region) || regions.get(region)!.size > reasons.size) regions.set(region, reasons);
+      };
+      const evaluate = (requirements: WorldLogic, region: string, crystalState: CrystalSwitchState, reasons: Set<string>): LogicStatus =>
+        this.requirementEvaluator.evaluateWorldLogic(requirements, {
+          regionName: region,
+          dungeonId: this.dungeonId,
+          crystalStates: SINGLE_CRYSTAL_STATE[crystalState],
+          linkState: ctx.reachable.get(region)?.linkState ?? "link",
+          assumeSmallKey: true,
+          assumeBigKey: doorType !== "bigKey",
+          reasons,
+          canReachRegion: (target: string) => {
+            if (this.regions[target]?.type !== "Dungeon") return this.canReachOverworldRegion?.(target) ?? "available";
+            const targetReasons = regions.get(target);
+            if (!targetReasons) return "unavailable";
+            // Only reached out of logic: so is whatever needs it
+            for (const reason of targetReasons) reasons.add(reason);
+            return targetReasons.size > 0 ? "ool" : "available";
+          },
+        });
+      const passes = (status: LogicStatus) => status === "available" || (allowOol && status !== "unavailable" && status !== "information");
 
-    const bigKeyGated = new Set<string>();
-    const smallKeyGated = new Set<string>();
-    const smallKeyAltAccess = new Set<string>();
-    for (const regionName of ctx.reachable.keys()) {
-      if (!reachableNoBK.has(regionName)) bigKeyGated.add(regionName);
-      if (!reachableNoSK.has(regionName)) {
-        smallKeyGated.add(regionName);
-        if (reachableNoSKAnyEntry.has(regionName)) smallKeyAltAccess.add(regionName);
+      // Tries an exit from a reached state; returns false if it may pass later (canReach)
+      const keyDoors = new Map<string, { to: string; crystalState: CrystalSwitchState; reasons: Set<string> }[]>();
+      const openedDoors = new Set<string>();
+      const tryExit = (region: string, crystalState: CrystalSwitchState, pathReasons: Set<string>, exit: ExitLogic[string], meta: ExitMeta): boolean => {
+        const exitReasons = new Set<string>();
+        const status = evaluate(exit.requirements, region, crystalState, exitReasons);
+        if (!passes(status)) return !dependsOnReach(exit.requirements);
+        const reasons = status === "ool" ? new Set([...pathReasons, ...exitReasons]) : pathReasons;
+        if (doorType === "smallKey" && meta.isSKDoor) {
+          const pairKey = this.getDoorPairKey(region, exit.to!);
+          if (!openedDoors.has(pairKey)) {
+            if (!keyDoors.has(pairKey)) keyDoors.set(pairKey, []);
+            keyDoors.get(pairKey)!.push({ to: exit.to!, crystalState, reasons });
+            return true;
+          }
+        }
+        visit(exit.to!, crystalState, reasons);
+        return true;
+      };
+
+      for (const [regionName] of entryRegions) {
+        if (usableEntriesOnly && entryStatus.get(regionName) === "unavailable") continue;
+        if (ctx.reachable.has(regionName)) visit(regionName, "orange", new Set());
       }
-    }
-    return { bigKeyGated, smallKeyGated, smallKeyAltAccess };
+      const retry: { region: string; crystalState: CrystalSwitchState; exit: ExitLogic[string]; meta: ExitMeta }[] = [];
+      for (;;) {
+        while (queue.length > 0) {
+          const key = queue.shift()!;
+          const pathReasons = reached.get(key)!;
+          const [region, crystalState] = key.split("|") as [string, CrystalSwitchState];
+          for (const { exit, meta } of this.getRegionExits(region)) {
+            if (!exit.to || meta.isOverworld || !ctx.reachable.has(exit.to)) continue;
+            if (doorType === "bigKey" && meta.isBKDoor) continue;
+            if (!tryExit(region, crystalState, pathReasons, exit, meta)) retry.push({ region, crystalState, exit, meta });
+          }
+          if (this.hasCrystalSwitch(region)) {
+            const switchCtx = { regionName: region, dungeonId: this.dungeonId, crystalStates: SINGLE_CRYSTAL_STATE[crystalState], linkState: ctx.reachable.get(region)?.linkState ?? "link" };
+            if (this.canHitCrystalSwitch(region, switchCtx)) visit(region, this.toggleCrystalState(crystalState), pathReasons);
+          }
+        }
+        // Exits waiting on canReach: retry once more rooms are reached
+        const regionCount = regions.size;
+        for (let i = retry.length - 1; i >= 0; i--) {
+          const { region, crystalState, exit, meta } = retry[i];
+          if (tryExit(region, crystalState, reached.get(`${region}|${crystalState}`)!, exit, meta)) retry.splice(i, 1);
+        }
+        if (queue.length > 0 || regions.size > regionCount) continue;
+        if (doorType !== "smallKey" || keyDoors.size === 0) break;
+
+        // Fixed keys reached so far open the small key doors reached so far, as long as there are enough
+        // for every door the key-counting inventory (all items in partial mode) could reach from here:
+        // otherwise which door gets a key is the player's choice, so none is guaranteed
+        const reachableDoors = new Set(openedDoors);
+        {
+          const seen = new Set([...regions].filter(([, reasons]) => reasons.size === 0).map(([region]) => region));
+          const queue = [...seen];
+          while (queue.length > 0) {
+            const region = queue.shift()!;
+            for (const { exit, meta } of this.getRegionExits(region)) {
+              if (!exit.to || meta.isOverworld || !ctx.reachable.has(exit.to)) continue;
+              const status = keyCountingEvaluator.evaluateWorldLogic(exit.requirements, {
+                regionName: region,
+                dungeonId: this.dungeonId,
+                crystalStates: BOTH_CRYSTAL_STATES,
+                linkState: "link",
+                assumeSmallKey: true,
+                assumeBigKey: true,
+                canReachRegion: () => "available",
+              });
+              if (status !== "available") continue; // in logic only, as the key contention analysis
+              const pairKey = meta.isSKDoor ? this.getDoorPairKey(region, exit.to) : undefined;
+              if (pairKey && !openedDoors.has(pairKey)) {
+                reachableDoors.add(pairKey);
+                continue;
+              }
+              if (!seen.has(exit.to)) {
+                seen.add(exit.to);
+                queue.push(exit.to);
+              }
+            }
+          }
+        }
+        let fixedKeys = 0;
+        for (const [region, regionReasons] of regions) {
+          if (regionReasons.size > 0) continue; // only keys reachable in logic
+          for (const [locationName, location] of Object.entries(this.regions[region]?.locations ?? {})) {
+            if (!this.isKeyLocation(locationName)) continue;
+            const states = (["orange", "blue"] as const).filter((state) => reached.get(`${region}|${state}`)?.size === 0);
+            if (states.some((state) => evaluate(location.requirements, region, state, new Set()) === "available")) fixedKeys++;
+          }
+        }
+        // (doors reached only out of logic are left closed and don't count)
+        const newDoors = [...keyDoors].filter(([pairKey, sides]) => !openedDoors.has(pairKey) && sides.some(({ reasons }) => reasons.size === 0));
+        if (newDoors.length === 0 || fixedKeys < reachableDoors.size) break;
+        for (const [pairKey, sides] of newDoors) {
+          openedDoors.add(pairKey);
+          for (const { to, crystalState, reasons } of sides) visit(to, crystalState, reasons);
+        }
+      }
+      return regions;
+    };
+
+    // Layout first, then what the player can actually do (see above). Each key type is only computed
+    // when asked for.
+    const gatedFor = (structural: Set<string>, withKeys: Map<string, Set<string>>, withoutKeys: Map<string, Set<string>>, regionName: string): boolean =>
+      !withoutKeys.has(regionName) && (!structural.has(regionName) || withKeys.has(regionName));
+    const compute = (keyType: "bigKey" | "smallKey"): KeyGating => {
+      // Small keys are gated relative to the entries the player can use now
+      const usableEntriesOnly = keyType === "smallKey";
+      const structural = this.structurallyReachableWithout(ctx, entryRegions, entryStatus, keyType === "bigKey", usableEntriesOnly);
+      const withKeys = reachWithout("none", usableEntriesOnly, false);
+      const withoutKeys = reachWithout(keyType, usableEntriesOnly, true);
+      const withoutKeysInLogic = new Map([...withoutKeys].filter(([, reasons]) => reasons.size === 0));
+      const gating: KeyGating = { gated: new Set(), oolAccess: new Map() };
+      for (const regionName of ctx.reachable.keys()) {
+        if (!gatedFor(structural, withKeys, withoutKeysInLogic, regionName)) continue;
+        gating.gated.add(regionName);
+        const reasons = withoutKeys.get(regionName);
+        if (reasons) gating.oolAccess.set(regionName, [...reasons]);
+      }
+      return gating;
+    };
+    const results = new Map<string, KeyGating>();
+    return (keyType) => {
+      if (!results.has(keyType)) results.set(keyType, compute(keyType));
+      return results.get(keyType)!;
+    };
   }
 
   private dijkstraMinKeys(ctx: DungeonContext, entryRegions: Map<string, { linkState: LinkState }>, entryKeyCost: Map<string, number>, evaluator: RequirementEvaluator, assumeBigKey: boolean = true, targetMap?: Map<string, number>, collectPendingDoors: boolean = true) {
@@ -905,6 +1091,24 @@ export class DungeonTraverser {
       return true;
     };
 
+    // canReach|<room of this dungeon>: a room counts only once this search has reached it. Rooms whose
+    // exits asked about one that wasn't reached (yet) wait for it, and are processed again when its best
+    // status improves. Without this, a rule that needs a room only reachable through itself (Ice Crystal
+    // Left Blue Barrier needs Ice Refill) would open itself.
+    const bestReachedStatus = new Map<string, LogicStatus>();
+    const canReachWaiters = new Map<string, Map<string, { region: string; crystalState: CrystalSwitchState }>>();
+    const wakeCanReachWaiters = (target: string, status: LogicStatus) => {
+      const best = bestReachedStatus.get(target);
+      if (best !== undefined && !isBetterStatus(status, best)) return;
+      bestReachedStatus.set(target, status);
+      for (const { region: waiter, crystalState: waiterState } of canReachWaiters.get(target)?.values() ?? []) {
+        for (const st of ["available", "ool", "possible", "unavailable"] as LogicStatus[]) {
+          for (const ls of ["link", "superbunny", "bunny"] as LinkState[]) visited.delete(`${waiter}|${waiterState}|${st}|${ls}`);
+        }
+        queue.push({ region: waiter, crystalState: waiterState, fromEntryStatus: regionEntryStatus.get(`${waiter}|${waiterState}`) ?? "unavailable" });
+      }
+    };
+
     // Track whether entry regions have been upgraded to Link via die-to-revive.
     // When any deep room triggers die-to-revive, we re-queue entry regions as Link
     // (player respawns at entry and can re-traverse as Link).
@@ -986,6 +1190,7 @@ export class DungeonTraverser {
       }
       // Cap the current entry status by the revive penalty (ool for noglitches).
       const cappedRegionEntryStatus = minimumStatus(currentRegionEntryStatus, reviveCap);
+      if (cappedRegionEntryStatus !== "unavailable") wakeCanReachWaiters(region, cappedRegionEntryStatus);
       // Track revive cap per region so Phase 3 can attribute "canDungeonBunnyRevive"
       if (reviveCap === "ool") {
         ctx.regionReviveCap.set(region, "ool");
@@ -1033,13 +1238,19 @@ export class DungeonTraverser {
             reasons: exitReasons,
             canReachRegion: (targetRegion: string) => {
               if (this.regions[targetRegion]?.type === "Dungeon") {
+                const reached = bestReachedStatus.get(targetRegion) ?? "unavailable";
+                if (reached === "unavailable") {
+                  if (!canReachWaiters.has(targetRegion)) canReachWaiters.set(targetRegion, new Map());
+                  canReachWaiters.get(targetRegion)!.set(`${region}|${crystalState}`, { region, crystalState });
+                  return "unavailable";
+                }
                 // canReach target not needed by key-counting evaluator (e.g., somaria
                 // shortcut) — flag as "possible" if it costs extra key doors.
                 if (!keyCountingCanReachTargets.has(targetRegion)) {
                   const targetMinKeys = ctx.regionMinKeysUsed.get(targetRegion);
                   const currentMinKeys = ctx.regionMinKeysUsed.get(region);
                   if (targetMinKeys !== undefined && currentMinKeys !== undefined && targetMinKeys > currentMinKeys) {
-                    return "possible";
+                    return minimumStatus(reached, "possible");
                   }
                 }
                 // Target has key contention (maxKeys > minKeys) and player lacks keys
@@ -1048,10 +1259,10 @@ export class DungeonTraverser {
                 const targetMinKeys2 = effectiveMinKeysMap.get(targetRegion);
                 if (targetMaxKeys !== undefined && targetMinKeys2 !== undefined && targetMaxKeys > targetMinKeys2) {
                   if (prelimTotalKeys < targetMaxKeys) {
-                    return "possible";
+                    return minimumStatus(reached, "possible");
                   }
                 }
-                return "available";
+                return reached;
               }
               return this.canReachOverworldRegion?.(targetRegion) ?? "available";
             },

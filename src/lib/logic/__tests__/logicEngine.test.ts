@@ -8,6 +8,7 @@ import { RequirementEvaluator } from "../requirementEvaluator";
 import { isBetterStatus } from "../logicHelpers";
 import { DungeonsData } from "@/data/dungeonData";
 import type { SettingsState } from "@/store/settingsSlice";
+import { formatLogicReasons } from "@/data/sequenceBreakLabels";
 
 describe("LogicEngine", () => {
   describe("Hyrule Castle Key Logic", () => {
@@ -741,6 +742,78 @@ describe("LogicEngine", () => {
 
       expect(result.locationsLogic["Ice Palace - Compass Chest"]).toBe("available");
       expect(result.locationsLogic["Ice Palace - Boss"]).toBe("possible");
+    });
+
+    // Ice Crystal Left Blue Barrier needs Ice Refill, which is only reachable through that barrier or the
+    // blue hole, so it must not open itself. Without the big key, blue can only be carried down from the
+    // Bomb Drop switch by breaking the ice to the Big Key room.
+    describe("Kholdstare without the big key (in-dungeon small keys, wild big key)", () => {
+      const boss = (bigKey: boolean, sequenceBreaks: Partial<SettingsState["sequenceBreaks"]>) => {
+        const state = gameState().withAllItems().withSettings({ wildBigKeys: true, sequenceBreaks: sequenceBreaks as SettingsState["sequenceBreaks"] }).withDungeon("ip", { bigKey }).build();
+        return new OverworldTraverser(state, getLogicSet("noglitches")).calculateAll().locationsLogic["Ice Palace - Boss"];
+      };
+
+      it("is unavailable without tricks", () => {
+        expect(boss(false, {})).toBe("unavailable");
+      });
+
+      it("is out of logic with the ice break", () => {
+        expect(boss(false, { canIceBreak: true })).toBe("ool");
+      });
+
+      it("is available with the big key", () => {
+        expect(boss(true, {})).toBe("available");
+      });
+    });
+
+    // Without the hookshot, the right side is only reachable through the Spike Room key door, and both
+    // chest keys may be elsewhere (Iced T and the boss): the generator only needs the hookshot route
+    // (Tall Hint → Hookshot Balcony → Spikeball). Freezor and Compass stay guaranteed: the Jelly and
+    // Conveyor key drops always open the doors before them.
+    describe("Right side without the hookshot (in-dungeon small keys, wild big key)", () => {
+      const rightSide = ["Ice Palace - Spike Room", "Ice Palace - Map Chest", "Ice Palace - Big Key Chest"];
+      const statuses = (hookshot: boolean, sequenceBreaks: Partial<SettingsState["sequenceBreaks"]>) => {
+        const builder = gameState().withAllItems().withSettings({ wildBigKeys: true, sequenceBreaks: sequenceBreaks as SettingsState["sequenceBreaks"] });
+        const state = (hookshot ? builder : builder.withoutItems(["hookshot"])).build();
+        return new OverworldTraverser(state, getLogicSet("noglitches")).calculateAll();
+      };
+
+      it("is possible without the hookshot", () => {
+        const result = statuses(false, {});
+        for (const location of rightSide) {
+          expect(result.locationsLogic[location]).toBe("possible");
+          // The wild big key isn't held, so the Big Chest may hold a needed key
+          expect(result.locationReasons[location]).toEqual(["keyUnreachable|smallKey|ip|Ice Palace - Big Chest"]);
+        }
+        for (const location of ["Ice Palace - Compass Chest", "Ice Palace - Freezor Chest", "Ice Palace - Iced T Room"]) {
+          expect(result.locationsLogic[location]).toBe("available");
+        }
+      });
+
+      it("is available with the hookshot", () => {
+        const result = statuses(true, {});
+        for (const location of rightSide) expect(result.locationsLogic[location]).toBe("available");
+      });
+
+      it("formats key placement reasons for the tooltip", () => {
+        expect(formatLogicReasons("possible", ["keyUnreachable|smallKey|ip|Ice Palace - Big Chest;Ice Palace - Boss"])).toBe(
+          "Possible if: no Small Key you need is in Big Chest or Boss (not reachable yet)",
+        );
+        expect(formatLogicReasons("possible", ["keyUnreachable|bigKey|gt|A - 1;A - 2;A - 3;A - 4;A - 5;A - 6;A - 7"])).toBe(
+          "Possible if: the Big Key isn't in 1, 2, 3, 4, 5 or 2 more (not reachable yet)",
+        );
+        expect(formatLogicReasons("possible", ["keyBehindOwnDoor|hc|Sewers - Secret Room - Left"])).toBe(
+          "Possible if: no Small Key is locked behind its own door (in Secret Room - Left)",
+        );
+      });
+
+      it("is out of logic with the ice break", () => {
+        const result = statuses(false, { canIceBreak: true });
+        for (const location of rightSide) {
+          expect(result.locationsLogic[location]).toBe("ool");
+          expect(result.locationReasons[location]).toEqual(["canIceBreak"]);
+        }
+      });
     });
   });
 

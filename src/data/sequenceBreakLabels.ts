@@ -57,6 +57,12 @@ function listOf(names: string[]): string {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
 }
 
+/** Short location names for a tooltip, the first few only */
+function locationList(locations: string, max = 5): string {
+  const names = locations.split(";").filter(Boolean).map(shortLocationName);
+  return names.length > max ? `${names.slice(0, max).join(", ")} or ${names.length - max} more` : listOf(names);
+}
+
 /** Label for a static key logic reason (see requirementEvaluator "keys" / "assume"), or undefined. */
 function staticKeyReasonLabel(key: string): string | undefined {
   const [kind, type, , locations] = key.split("|");
@@ -66,6 +72,17 @@ function staticKeyReasonLabel(key: string): string | undefined {
   }
   if (kind === "staticFindableKeys") {
     return `the missing Small Keys are in unchecked locations (${key.split("|")[2]} needed)`;
+  }
+  // Non-wild key inference (overworldTraverser computeDungeonKeyAvailability):
+  // keyUnreachable|<keyType>|<dungeonId>|<locations>, keyBehindOwnDoor|<dungeonId>|<locations>
+  if (kind === "keyUnreachable") {
+    const where = locationList(key.split("|")[3] ?? "");
+    return type === "bigKey"
+      ? `the Big Key isn't in ${where} (not reachable yet)`
+      : `no Small Key you need is in ${where} (not reachable yet)`;
+  }
+  if (kind === "keyBehindOwnDoor") {
+    return `no Small Key is locked behind its own door (in ${locationList(key.split("|")[2] ?? "")})`;
   }
   // Hybrid Major Glitches places Hera's and Swamp's keys without logic: hmgBigKeyUnplaced|<dungeonId>
   if (kind === "hmgBigKeyUnplaced" || kind === "hmgSmallKeyUnplaced") {
@@ -78,7 +95,7 @@ function staticKeyReasonLabel(key: string): string | undefined {
 }
 
 /**
- * Tooltip text explaining an "ool" (sequence breaks) or "possible" (static key assumptions) status,
+ * Tooltip text explaining an "ool" (sequence breaks) or "possible" (key placement) status,
  * or undefined when there is nothing to explain.
  */
 export function formatLogicReasons(status: string, reasons: string[] | undefined): string | undefined {

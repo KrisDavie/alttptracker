@@ -43,7 +43,7 @@ import { type RegionReachability, type ExitLogic, type GameState, type LinkState
 import type { LogicSet } from "./logicMapper";
 import { RequirementEvaluator, type EvaluationContext, type StaticKeyRuntime } from "./requirementEvaluator";
 import { staticKeyCandidates } from "./staticKeyLogic";
-import { DungeonTraverser, type DungeonRegionState } from "./dungeonTraverser";
+import { DungeonTraverser, type DungeonRegionState, type DungeonTraversalResult } from "./dungeonTraverser";
 import { combineLinkStates, createAllItemsState, isBetterStatus, combineStatuses, minimumStatus, exitEntries } from "./logicHelpers";
 import { DungeonsData } from "@/data/dungeonData";
 import { entranceLocations } from "@/data/locationsData";
@@ -151,6 +151,12 @@ export class OverworldTraverser {
   private dungeonSmallKeyGatedRegions: Map<string, Set<string>> = new Map();
   // SK-gated regions another (unusable) entry reaches without keys — a key may be inside
   private dungeonSmallKeyAltAccessRegions: Map<string, Set<string>> = new Map();
+  // Key-gated regions reachable without that key through out-of-logic exits (with their reasons)
+  private dungeonBigKeyOolAccessRegions: Map<string, Map<string, string[]>> = new Map();
+  private dungeonSmallKeyOolAccessRegions: Map<string, Map<string, string[]>> = new Map();
+  // Each dungeon's first traversal computes the gated regions above on demand (only the key inference
+  // passes that run need them: see fillKeyGating)
+  private dungeonKeyGating: Map<string, DungeonTraversalResult["keyGating"]> = new Map();
   // Cache of DungeonTraverser instances reused across processPendingDungeons iterations.
   // State is immutable for this traverser's lifetime, so exit metadata + key caches
   // computed in the dungeon traverser's constructor can be reused.
@@ -886,21 +892,15 @@ export class OverworldTraverser {
       }
 
       // Store key-gated regions from first traversal only (most conservative set).
-      if (result.bigKeyGatedRegions && !this.dungeonBigKeyGatedRegions.has(dungeonId)) {
-        this.dungeonBigKeyGatedRegions.set(dungeonId, result.bigKeyGatedRegions);
-      }
+      if (!this.dungeonKeyGating.has(dungeonId)) this.dungeonKeyGating.set(dungeonId, result.keyGating);
       // The first traversal runs once the overworld BFS is done, so its usable entries are the ones
       // reachable from the overworld (not portals only reachable back out through the dungeon itself).
-      if (result.smallKeyGatedRegions && !this.dungeonSmallKeyGatedRegions.has(dungeonId)) {
-        this.dungeonSmallKeyGatedRegions.set(dungeonId, result.smallKeyGatedRegions);
-        this.dungeonSmallKeyAltAccessRegions.set(dungeonId, new Set(result.smallKeyAltAccessRegions));
-      } else if (result.smallKeyAltAccessRegions) {
-        // Later traversals may seed entries the first one lacked (e.g. Turtle Rock's front portal, seeded
-        // after the ledge entries). Rooms they reach without keys may hold the key, so add them.
-        const gated = this.dungeonSmallKeyGatedRegions.get(dungeonId);
-        const alt = this.dungeonSmallKeyAltAccessRegions.get(dungeonId);
-        if (gated && alt) for (const regionName of result.smallKeyAltAccessRegions) if (gated.has(regionName)) alt.add(regionName);
-      }
+      // Later traversals may seed entries the first one lacked (e.g. Turtle Rock's front portal, seeded
+      // after the ledge entries). Rooms they reach without keys may hold the key, so add them (only the
+      // gated ones count: see fillKeyGating).
+      const alt = this.dungeonSmallKeyAltAccessRegions.get(dungeonId);
+      if (!alt) this.dungeonSmallKeyAltAccessRegions.set(dungeonId, new Set(result.smallKeyAltAccessRegions));
+      else for (const regionName of result.smallKeyAltAccessRegions) alt.add(regionName);
 
       // Incorporate dungeon region statuses. This dungeon's latest traversal replaces its previous
       // results; each room it touches then takes the best result over all dungeons reaching it.
@@ -1079,6 +1079,7 @@ export class OverworldTraverser {
       enabled: boolean;
       keyType: "bigKey" | "smallKey";
       gatedRegions: Map<string, Set<string>>;
+      oolAccessRegions: Map<string, Map<string, string[]>>;
       isLocked: (locationName: string, regionName: string, gated: Set<string> | undefined) => boolean;
     };
     const passes: KeyInferencePass[] = [
@@ -1086,6 +1087,7 @@ export class OverworldTraverser {
         enabled: !this.state.settings.wildBigKeys,
         keyType: "bigKey",
         gatedRegions: this.dungeonBigKeyGatedRegions,
+        oolAccessRegions: this.dungeonBigKeyOolAccessRegions,
         isLocked: (locationName, regionName, gated) =>
           (gated?.has(regionName) ?? false) || locationName.includes("Big Chest"),
       },
@@ -1094,14 +1096,16 @@ export class OverworldTraverser {
         enabled: this.state.settings.wildSmallKeys === "inDungeon" && !this.staticKeyLogic,
         keyType: "smallKey",
         gatedRegions: this.dungeonSmallKeyGatedRegions,
+        oolAccessRegions: this.dungeonSmallKeyOolAccessRegions,
         isLocked: (_locationName, regionName, gated) => gated?.has(regionName) ?? false,
       },
     ];
 
+    this.fillKeyGating(passes[0].enabled || passes[1].enabled, passes[1].enabled);
     for (const pass of passes) {
       if (!pass.enabled) continue;
-      const availabilityMap = this.computeDungeonKeyAvailability(locationStatuses, pass.keyType);
       const availabilityReasons = new Map<string, string>();
+      const availabilityMap = this.computeDungeonKeyAvailability(locationStatuses, pass.keyType, availabilityReasons);
       this.applyHMGUnplacedKeys(pass.keyType, availabilityMap, availabilityReasons, reachable);
 
       for (const [regionName, regionLogic] of Object.entries(this.regions)) {
@@ -1112,11 +1116,18 @@ export class OverworldTraverser {
         if (!availability || availability === "available") continue;
 
         const gated = pass.gatedRegions.get(dungeonId);
+        // Reachable without the key through out-of-logic exits (e.g. breaking the ice in Ice Palace)
+        const oolReasons = pass.oolAccessRegions.get(dungeonId)?.get(regionName);
         for (const locationName of Object.keys(regionLogic.locations)) {
           if (pass.isLocked(locationName, regionName, gated) && locationStatuses[locationName] !== undefined) {
             const current = locationStatuses[locationName];
             // Key uncertainty ("possible") must not hide that a location is out of logic (e.g. dark rooms)
             locationStatuses[locationName] = current === "ool" && availability === "possible" ? "ool" : minimumStatus(current, availability);
+            if (oolReasons && (current === "available" || current === "ool") && isBetterStatus("ool", locationStatuses[locationName])) {
+              locationStatuses[locationName] = "ool";
+              locationReasons[locationName] = [...new Set([...(locationReasons[locationName] ?? []), ...oolReasons])];
+              continue;
+            }
             const reason = availabilityReasons.get(dungeonId);
             if (reason && locationStatuses[locationName] === "possible") {
               locationReasons[locationName] = [...new Set([...(locationReasons[locationName] ?? []), reason])];
@@ -1236,6 +1247,27 @@ export class OverworldTraverser {
     }
   }
 
+  /**
+   * Fills the gated region maps from each dungeon's first traversal, for the key types whose inference
+   * runs (the small key inference also leaves big key gated regions to the big key inference).
+   */
+  private fillKeyGating(bigKey: boolean, smallKey: boolean): void {
+    for (const [dungeonId, keyGating] of this.dungeonKeyGating) {
+      if (bigKey && !this.dungeonBigKeyGatedRegions.has(dungeonId)) {
+        const { gated, oolAccess } = keyGating("bigKey");
+        this.dungeonBigKeyGatedRegions.set(dungeonId, gated);
+        this.dungeonBigKeyOolAccessRegions.set(dungeonId, oolAccess);
+      }
+      if (smallKey && !this.dungeonSmallKeyGatedRegions.has(dungeonId)) {
+        const { gated, oolAccess } = keyGating("smallKey");
+        this.dungeonSmallKeyGatedRegions.set(dungeonId, gated);
+        this.dungeonSmallKeyOolAccessRegions.set(dungeonId, oolAccess);
+        const alt = this.dungeonSmallKeyAltAccessRegions.get(dungeonId);
+        if (alt) for (const regionName of alt) if (!gated.has(regionName)) alt.delete(regionName);
+      }
+    }
+  }
+
   /** Small keys of a dungeon in the item pool (same total as the key counter). */
   private shuffledSmallKeyCount(dungeonId: string): number {
     const dungeonData = DungeonsData[dungeonId]?.totalLocations;
@@ -1267,7 +1299,12 @@ export class OverworldTraverser {
    * 4. (BK only) All reachable non-gated locations checked → "unavailable"
    * 5. Not all reachable → "possible"
    */
-  private computeDungeonKeyAvailability(locationStatuses: Record<string, LogicStatus>, keyType: "bigKey" | "smallKey"): Map<string, LogicStatus> {
+  /**
+   * Whether each dungeon's non-wild keys are guaranteed reachable. For "possible", `reasons` gets why:
+   * keyUnreachable|<keyType>|<dungeonId>|<locations> (the key may be in locations not reachable yet) or
+   * keyBehindOwnDoor|<dungeonId>|<locations> (a small key may be locked behind the door it opens).
+   */
+  private computeDungeonKeyAvailability(locationStatuses: Record<string, LogicStatus>, keyType: "bigKey" | "smallKey", reasons?: Map<string, string>): Map<string, LogicStatus> {
     const result = new Map<string, LogicStatus>();
 
     const isBigKey = keyType === "bigKey";
@@ -1360,6 +1397,7 @@ export class OverworldTraverser {
       let allNonGatedReachable = true;
       let allReachableChecked = true; // Only used for BK
       let hasAnyNonGatedLocation = false;
+      const unreachableLocations: string[] = [];
 
       for (const [regionName, regionLogic] of Object.entries(this.regions)) {
         if (regionLogic.type !== "Dungeon") continue;
@@ -1375,6 +1413,7 @@ export class OverworldTraverser {
           const status = locationStatuses[locationName];
           if (!status || status === "unavailable") {
             allNonGatedReachable = false;
+            unreachableLocations.push(locationName);
           } else if (isBigKey) {
             // BK tracks whether all reachable locations were checked
             const checkData = this.state.checks?.[locationName];
@@ -1387,14 +1426,15 @@ export class OverworldTraverser {
 
       // SK: a key may sit behind its own door when another (not yet usable) entry reaches that
       // area without keys, so while such a location is unchecked the key is not guaranteed.
-      const keyMayBeBehindDoor =
-        !isBigKey &&
-        [...(this.dungeonSmallKeyAltAccessRegions.get(dungeonId) ?? [])].some((regionName) =>
-          Object.keys(this.regions[regionName]?.locations ?? {}).some((locationName) => isKeyCandidate(locationName) && !this.state.checks?.[locationName]?.checked),
-        );
+      const behindOwnDoor = isBigKey
+        ? []
+        : [...(this.dungeonSmallKeyAltAccessRegions.get(dungeonId) ?? [])].flatMap((regionName) =>
+            Object.keys(this.regions[regionName]?.locations ?? {}).filter((locationName) => isKeyCandidate(locationName) && !this.state.checks?.[locationName]?.checked),
+          );
 
-      if (keyMayBeBehindDoor) {
+      if (behindOwnDoor.length > 0) {
         result.set(dungeonId, "possible");
+        reasons?.set(dungeonId, `keyBehindOwnDoor|${dungeonId}|${behindOwnDoor.join(";")}`);
       } else if (!hasAnyNonGatedLocation || allNonGatedReachable) {
         result.set(dungeonId, "available");
       } else if (isBigKey && allReachableChecked) {
@@ -1402,6 +1442,7 @@ export class OverworldTraverser {
         result.set(dungeonId, "unavailable");
       } else {
         result.set(dungeonId, "possible");
+        reasons?.set(dungeonId, `keyUnreachable|${keyType}|${dungeonId}|${unreachableLocations.join(";")}`);
       }
     }
 
