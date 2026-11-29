@@ -22,6 +22,8 @@ export const REMEMBERED_SETTINGS = [
   "showChestTooltips",
   "mapMode",
   "connectionLinesMode",
+  "clickToOpenChestTooltips",
+  "chestTooltipTimeout",
   "showConnectionLinesOnHover",
   "spriteName",
   "entranceLabelsMode",

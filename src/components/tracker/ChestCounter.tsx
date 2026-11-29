@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import type { RootState } from "../../store/store";
 import { setDungeonCollectedCount } from "../../store/dungeonsSlice";
+import { setOpenedChestTooltip } from "../../store/trackerSlice";
 import DungeonsData from "@/data/dungeonData";
 import { mapStatusBg } from "@/hooks/useStatusColors";
 import { useLocationTooltipData } from "@/hooks/useLocationTooltipData";
@@ -18,6 +19,30 @@ function ChestCounter({ dungeon, small = false }: ChestCounterProps) {
   const dispatch = useDispatch();
   const showChestTooltips = useSelector((state: RootState) => state.settings.showChestTooltips ?? true);
   const colouredChests = useSelector((state: RootState) => state.settings.colouredChests ?? true);
+  const clickToOpenChestTooltips = useSelector((state: RootState) => state.settings.clickToOpenChestTooltips ?? false);
+  const openedChestTooltip = useSelector((state: RootState) => state.trackerState.openedChestTooltip);
+  const chestTooltipTimeout = useSelector((state: RootState) => state.settings.chestTooltipTimeout ?? 15);
+
+  // A click-opened tooltip closes by itself after the timeout (restarted while the pointer is over
+  // the chest or its tooltip), on Esc, or when another chest's tooltip opens (that chest takes over)
+  const tooltipOpenedByClick = clickToOpenChestTooltips && openedChestTooltip === dungeon;
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const restartCloseTimer = useCallback(() => {
+    clearTimeout(closeTimer.current);
+    if (chestTooltipTimeout > 0) closeTimer.current = setTimeout(() => dispatch(setOpenedChestTooltip(null)), chestTooltipTimeout * 1000);
+  }, [chestTooltipTimeout, dispatch]);
+  useEffect(() => {
+    if (!tooltipOpenedByClick) return;
+    restartCloseTimer();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") dispatch(setOpenedChestTooltip(null));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      clearTimeout(closeTimer.current);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [tooltipOpenedByClick, restartCloseTimer, dispatch]);
 
   const dungeonData = DungeonsData[dungeon as keyof typeof DungeonsData];
 
@@ -93,11 +118,22 @@ function ChestCounter({ dungeon, small = false }: ChestCounterProps) {
           alignItems: "center",
           justifyContent: "center",
         }}
-        onClick={() => setCount(collected + 1)}
+        onClick={() => {
+          if (clickToOpenChestTooltips) {
+            if (openedChestTooltip === dungeon) {
+              dispatch(setOpenedChestTooltip(null));
+            } else {
+              dispatch(setOpenedChestTooltip(dungeon));
+            }
+          } else {
+          setCount(collected + 1);
+          }
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           setCount(collected - 1);
         }}
+        onPointerMove={tooltipOpenedByClick ? restartCloseTimer : undefined}
       >
         <div className={`flex flex-col items-center justify-center h-7/10 w-7/10 ${colouredChests ? bgClass : "bg-white"} bg-opacity-50 ${small ? "border" : "border-2"} border-black ${checksRemaining === 0 ? "invisible" : ""}`}>
           <div
@@ -106,7 +142,7 @@ function ChestCounter({ dungeon, small = false }: ChestCounterProps) {
             {checksRemaining}
           </div>
         </div>
-        {showChestTooltips && (
+        {showChestTooltips && ((openedChestTooltip === dungeon) || !clickToOpenChestTooltips) && (
           <LocationTooltip
             name={dungeonData.name}
             xPercent={50}
@@ -119,6 +155,7 @@ function ChestCounter({ dungeon, small = false }: ChestCounterProps) {
             autoPosition
             preventExpansion
             size="md"
+            open={clickToOpenChestTooltips ? (openedChestTooltip === dungeon ? "true" : "false") : "auto"}
           />
         )}
       </div>

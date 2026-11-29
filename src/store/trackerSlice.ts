@@ -6,6 +6,7 @@ import type { ScoutedItem } from "./scoutsSlice";
 export interface TrackerState {
    currentMode: "none" | "scout" | "connect" | "generic_connect" |  "entrance_select" | "follower";
    modalOpen: "none" | "mystery" | "entrance" | "connections" | "itemEntrances"
+   openedChestTooltip: string | null;
    selectedLocation: string | null;
    selectedEntrance: string | null;
    hoveredMarker: string | null;
@@ -31,6 +32,7 @@ const initialState: TrackerState = {
     hoveredScout: null,
     instanceId: getSessionInstanceId(),
     rehydrated: false,
+    openedChestTooltip: null,
     connectionLinesHidden: false,
     connectionLinesModeOverride: null,
 };
@@ -80,6 +82,9 @@ export const trackerSlice = createSlice({
     setHoveredMarker: (state, action) => {
       state.hoveredMarker = action.payload;
     },
+    setOpenedChestTooltip: (state, action: { payload: string | null }) => {
+      state.openedChestTooltip = action.payload;
+    },
   },
   extraReducers: (builder) => {
     builder.addCase(REMEMBER_REHYDRATED, (state) => {
@@ -88,6 +93,6 @@ export const trackerSlice = createSlice({
   },
 });
 
-export const { setModalOpen, setModalClose, setSelectedEntrance, setSelectedLocation, setCurrentMode, setHoveredDungeon, setHoveredScout, setHoveredMarker, toggleConnectionLinesHidden, cycleConnectionLinesMode } =
+export const { setModalOpen, setModalClose, setSelectedEntrance, setSelectedLocation, setCurrentMode, setHoveredDungeon, setHoveredScout, setHoveredMarker, toggleConnectionLinesHidden, cycleConnectionLinesMode, setOpenedChestTooltip } =
   trackerSlice.actions;
 export default trackerSlice.reducer;

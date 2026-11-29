@@ -1,14 +1,22 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import ChestCounter from "../ChestCounter";
 import { renderWithStore, createTestStore } from "./renderWithStore";
 import { setBigKey, incrementSmallKeyCount } from "@/store/dungeonsSlice";
+import { setSettings } from "@/store/settingsSlice";
 
 function getCountEl() {
   // The inner div holding the number sits inside the chest sprite container.
   // It's the descendant containing only the numeric text.
   return document.querySelector("div.font-roboto") as HTMLElement;
+}
+
+/** Left click decrements the count only with click-to-open tooltips off (on by default) */
+function clickDecrementsStore() {
+  const store = createTestStore();
+  store.dispatch(setSettings({ clickToOpenChestTooltips: false }));
+  return store;
 }
 
 describe("ChestCounter", () => {
@@ -41,7 +49,7 @@ describe("ChestCounter", () => {
   });
 
   it("left-clicking through the counter eventually reaches 0", () => {
-    renderWithStore(<ChestCounter dungeon="toh" />);
+    renderWithStore(<ChestCounter dungeon="toh" />, { store: clickDecrementsStore() });
     const el = getCountEl();
     const start = Number(el.textContent);
     expect(start).toBeGreaterThan(0);
@@ -55,7 +63,7 @@ describe("ChestCounter", () => {
   });
 
   it("left-clicking past 0 wraps back to the full count", () => {
-    renderWithStore(<ChestCounter dungeon="toh" />);
+    renderWithStore(<ChestCounter dungeon="toh" />, { store: clickDecrementsStore() });
     const el = getCountEl();
     const start = Number(el.textContent);
 
@@ -75,5 +83,70 @@ describe("ChestCounter", () => {
     renderWithStore(<ChestCounter dungeon="ep" />);
     const el = getCountEl();
     expect(Number(el.textContent)).toBe(3);
+  });
+});
+
+describe("ChestCounter click-to-open tooltips", () => {
+  function setup(chestTooltipTimeout = 15) {
+    const store = createTestStore();
+    store.dispatch(setSettings({ clickToOpenChestTooltips: true, showChestTooltips: true, chestTooltipTimeout }));
+    renderWithStore(
+      <>
+        <ChestCounter dungeon="toh" />
+        <ChestCounter dungeon="ep" />
+      </>,
+      { store },
+    );
+    const [toh, ep] = Array.from(document.querySelectorAll("div.font-roboto")).map((el) => el as HTMLElement);
+    return { store, toh, ep, opened: () => store.getState().trackerState.openedChestTooltip };
+  }
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("closes the tooltip after the timeout", () => {
+    const { toh, opened } = setup();
+    fireEvent.click(toh);
+    expect(opened()).toBe("toh");
+    act(() => vi.advanceTimersByTime(14_999));
+    expect(opened()).toBe("toh");
+    act(() => vi.advanceTimersByTime(1));
+    expect(opened()).toBeNull();
+  });
+
+  it("restarts the timeout while the pointer moves over the chest", () => {
+    const { toh, opened } = setup();
+    fireEvent.click(toh);
+    act(() => vi.advanceTimersByTime(10_000));
+    fireEvent.pointerMove(toh);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(opened()).toBe("toh");
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(opened()).toBeNull();
+  });
+
+  it("gives the timeout to the newly opened chest", () => {
+    const { toh, ep, opened } = setup();
+    fireEvent.click(toh);
+    act(() => vi.advanceTimersByTime(10_000));
+    fireEvent.click(ep);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(opened()).toBe("ep");
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(opened()).toBeNull();
+  });
+
+  it("never closes by itself when the timeout is off", () => {
+    const { toh, opened } = setup(0);
+    fireEvent.click(toh);
+    act(() => vi.advanceTimersByTime(600_000));
+    expect(opened()).toBe("toh");
+  });
+
+  it("closes the tooltip on Esc", () => {
+    const { toh, opened } = setup();
+    fireEvent.click(toh);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(opened()).toBeNull();
   });
 });

@@ -24,6 +24,8 @@ function normalizeSettingsForLogic(settings: SettingsState): SettingsState {
     autotracking: false,
     includeDungeonItemsInCounter: false,
     connectionLinesMode: "none",
+    clickToOpenChestTooltips: false,
+    chestTooltipTimeout: 0,
     showConnectionLinesOnHover: false,
     newInstanceOnRefresh: false,
     autotrackSyncItems: false,

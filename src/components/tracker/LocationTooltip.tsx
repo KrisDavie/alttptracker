@@ -4,8 +4,11 @@ import type { LogicStatus } from "@/data/logic/logicTypes";
 import type { CheckStatus } from "@/store/checksSlice";
 import type { ScoutedItem } from "@/store/scoutsSlice";
 import { getScoutedItemIcon, getScoutedItemLabel } from "@/lib/scoutedItems";
+import { setOpenedChestTooltip } from "@/store/trackerSlice";
 import { tooltipStatusText } from "@/hooks/useStatusColors";
 import { formatLogicReasons } from "@/data/sequenceBreakLabels";
+import { XIcon } from "lucide-react";
+import { useDispatch } from "react-redux";
 
 export type TooltipCheckInfo = { displayName: string; status: CheckStatus };
 export type TooltipDisplayItem = { key: string; info: TooltipCheckInfo };
@@ -34,12 +37,15 @@ interface LocationTooltipProps {
   autoPosition?: boolean;
   preventExpansion?: boolean;
   size?: "sm" | "md";
+  open?: "true" | "false" | "auto";
 }
 
-export function LocationTooltip({ name, xPercent, yPercent, items, singleCheck, scoutedItems, onCheckClick, onGroupExpand, onClose, note, autoPosition = false, preventExpansion = false, size = "sm" }: LocationTooltipProps) {
+export function LocationTooltip({ name, xPercent, yPercent, items, singleCheck, scoutedItems, onCheckClick, onGroupExpand, onClose, note, autoPosition = false, preventExpansion = false, size = "sm", open = "auto" }: LocationTooltipProps) {
   const tooltipRef = useRef<HTMLDivElement>(null);
   const itemTextClass = size === "md" ? "text-2xs" : "text-4xs";
   const statusWidth = size === "md" ? "w-14" : "w-8";
+  const dispatch = useDispatch();
+  
 
   // The base horizontal translate applied by the CSS classes below. Repositioning
   // composes corrections on top of this so it works regardless of the anchor.
@@ -146,16 +152,17 @@ export function LocationTooltip({ name, xPercent, yPercent, items, singleCheck, 
   // Map tooltips: CSS-only base positioning based on xPercent/yPercent
   const tooltipXClasses = name === "Ganons Tower" ? "left-3/9 -translate-x-5/9" : xPercent < 25 ? "left-0 translate-x-0" : xPercent > 75 ? "right-0 translate-x-0" : "left-1/2 -translate-x-1/2";
 
-  const tooltipClasses = autoPosition
-    ? cn("invisible group-hover:visible absolute z-50 w-max select-none", "top-full pt-1", "left-1/2 -translate-x-1/2")
-    : cn("invisible group-hover:visible absolute z-50 w-max select-none", yPercent < 25 ? "top-full pt-1" : "bottom-full pb-1", tooltipXClasses);
+  const tooltipPosClasses = autoPosition
+    ? cn("absolute z-50 w-max select-none", "top-full pt-1", "left-1/2 -translate-x-1/2")
+    : cn("absolute z-50 w-max select-none", yPercent < 25 ? "top-full pt-1" : "bottom-full pb-1", tooltipXClasses);
 
+  const tooltipClasses = cn(tooltipPosClasses, open === "auto" ? "invisible group-hover:visible" : open === "true" ? "visible" : "invisible");
   const tooltipInnerClasses = cn("px-2 py-1 bg-black text-white rounded border border-gray-600 shadow-xl", size === "md" ? "text-xs" : "text-2xs");
 
   return (
     <div ref={tooltipRef} className={tooltipClasses} onMouseLeave={onClose}>
       <div className={tooltipInnerClasses}>
-        {singleCheck ? (
+        {singleCheck && open === "auto" ? (
           (() => {
             const [firstLine, ...restLines] = name.split("\n");
             return (
@@ -181,7 +188,19 @@ export function LocationTooltip({ name, xPercent, yPercent, items, singleCheck, 
                 const [firstLine, ...restLines] = name.split("\n");
                 return (
                   <>
-                    <div className="font-bold wrap-break-word">{firstLine}</div>
+                    <div className="font-bold wrap-break-word flex justify-between">
+                      {firstLine}
+                      {open !== "auto" && (
+                        <XIcon
+                        className="w-3 h-3 ml-2 cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          dispatch(setOpenedChestTooltip(null));
+                          onClose?.();
+                        }}
+                    />
+                      )}
+                    </div>
                     {restLines.length > 0 && (
                       <div className={cn("font-normal opacity-70", size === "md" ? "text-2xs" : "text-4xs")}>{restLines.join("\n")}</div>
                     )}

@@ -21,19 +21,20 @@ interface SettingSelectProps {
   value: string;
   onChange: (value: string) => void;
   options: { value: string; label: string }[];
+  disabled?: boolean;
   /** Longer explanation, shown when hovering a "?" next to the label */
   description?: string;
 }
 
-export function SettingSelect({ label, value, onChange, options, description }: SettingSelectProps) {
+export function SettingSelect({ label, value, onChange, options, disabled = false, description }: SettingSelectProps) {
   const selectedLabel = options.find((o) => o.value === value)?.label ?? value;
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-1.5">
-        <Label className="text-xs font-medium">{label}</Label>
+        <Label className={`text-xs font-medium ${disabled ? "text-muted-foreground" : ""}`}>{label}</Label>
         {description && <SettingHelp label={label} description={description} />}
       </div>
-      <Select value={value} onValueChange={(v) => { if (v !== null) onChange(v); }}>
+      <Select value={value} disabled={disabled} onValueChange={(v) => { if (v !== null) onChange(v); }}>
         <SelectTrigger className="w-full h-8 text-xs">
           <SelectValue>{selectedLabel}</SelectValue>
         </SelectTrigger>
