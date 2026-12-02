@@ -76,28 +76,51 @@ export const idbDriver = {
   },
 };
 
+function sessionKeyRange(sessionId: string): IDBKeyRange {
+  const prefix = `alttptracker_session_${sessionId}_`;
+  const upper = `alttptracker_session_${sessionId}\``;
+  return IDBKeyRange.bound(prefix, upper, false, true);
+}
+
+/**
+ * Delete all redux-remember keys for multiple session IDs in a single transaction.
+ */
+export async function deleteMultipleSessionStoreData(sessionIds: string[]): Promise<void> {
+  if (sessionIds.length === 0) return;
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Transaction aborted"));
+
+    if (typeof IDBKeyRange !== "undefined") {
+      for (const sessionId of sessionIds) {
+        store.delete(sessionKeyRange(sessionId));
+      }
+      return;
+    }
+
+    const prefixes = sessionIds.map((id) => `alttptracker_session_${id}_`);
+    const req = store.openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (cursor) {
+        if (typeof cursor.key === "string" && prefixes.some((prefix) => (cursor.key as string).startsWith(prefix))) {
+          cursor.delete();
+        }
+        cursor.continue();
+      }
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
 /**
  * Delete all redux-remember keys for a given session ID.
  * Called when a session is deleted.
  */
 export async function deleteSessionStoreData(sessionId: string): Promise<void> {
-  const prefix = `alttptracker_session_${sessionId}_`;
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.openCursor();
-    req.onsuccess = () => {
-      const cursor = req.result;
-      if (cursor) {
-        if (typeof cursor.key === "string" && cursor.key.startsWith(prefix)) {
-          cursor.delete();
-        }
-        cursor.continue();
-      } else {
-        resolve();
-      }
-    };
-    req.onerror = () => reject(req.error);
-  });
+  await deleteMultipleSessionStoreData([sessionId]);
 }

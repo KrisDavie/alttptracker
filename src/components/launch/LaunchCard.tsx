@@ -1,11 +1,20 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { Trash2, Rocket, ChevronRight, Pin, PinOff, Upload } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { getPresetById } from "@/data/launcherPresets";
 import { MAX_SESSIONS, DISPLAY_SESSIONS, type TrackerSession } from "@/lib/sessionManager";
 import { prettifySpriteName, formatRelativeTime } from "@/lib/launchHelpers";
@@ -20,6 +29,7 @@ interface LaunchCardProps {
   canCreateSession: boolean;
   onLaunch: (sessionId?: string) => void;
   onDeleteSession: (id: string) => void;
+  onClearSessions: () => void;
   onTogglePin: (id: string) => void;
   onRestoreFile: (file: File) => void;
 }
@@ -27,9 +37,12 @@ interface LaunchCardProps {
 export function LaunchCard({
   sessionName, setSessionName, spriteName, selectedPresetId,
   sessions, sessionsLoaded, canCreateSession,
-  onLaunch, onDeleteSession, onTogglePin, onRestoreFile,
+  onLaunch, onDeleteSession, onClearSessions, onTogglePin, onRestoreFile,
 }: LaunchCardProps) {
   const restoreInputRef = useRef<HTMLInputElement>(null);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const unpinnedCount = sessions.filter((session) => !session.pinned).length;
+  const hasUnpinnedSessions = unpinnedCount > 0;
   return (
     <Card className="border-primary/30 bg-primary/5">
       <CardContent className="py-1 space-y-4">
@@ -59,9 +72,56 @@ export function LaunchCard({
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <Badge variant="secondary" className="text-xs whitespace-nowrap">
-              {sessions.length}/{MAX_SESSIONS} saved sessions
-            </Badge>
+            <div className="flex flex-col items-center gap-1">
+              <Badge variant="secondary" className="text-xs whitespace-nowrap">
+                {sessions.length}/{MAX_SESSIONS} saved sessions
+              </Badge>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="destructive"
+                      size="xs"
+                      className="cursor-pointer"
+                      disabled={!hasUnpinnedSessions}
+                      onClick={() => setClearDialogOpen(true)}
+                    />
+                  }
+                >
+                  <Trash2 className="size-3 mr-1" />
+                  Clear Sessions
+                </TooltipTrigger>
+                <TooltipContent>Clear all non-pinned sessions</TooltipContent>
+              </Tooltip>
+              <Dialog open={clearDialogOpen} onOpenChange={setClearDialogOpen}>
+                <DialogContent showCloseButton={false}>
+                  <DialogHeader>
+                    <DialogTitle>Clear non-pinned sessions?</DialogTitle>
+                    <DialogDescription>
+                      This will permanently delete {unpinnedCount} non-pinned{" "}
+                      {unpinnedCount === 1 ? "session" : "sessions"} and all associated tracker data.
+                      Pinned sessions will be kept. This action is irreversible.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter>
+                    <DialogClose render={<Button variant="outline" size="sm" className="cursor-pointer" />}>
+                      Cancel
+                    </DialogClose>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      className="cursor-pointer"
+                      onClick={() => {
+                        setClearDialogOpen(false);
+                        onClearSessions();
+                      }}
+                    >
+                      Clear Sessions
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            </div>
             <input
               ref={restoreInputRef}
               type="file"
@@ -74,16 +134,18 @@ export function LaunchCard({
               }}
             />
             <Tooltip>
-              <TooltipTrigger>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="cursor-pointer"
-                  onClick={() => restoreInputRef.current?.click()}
-                >
-                  <Upload className="size-4 mr-2" />
-                  Import Session
-                </Button>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="cursor-pointer"
+                    onClick={() => restoreInputRef.current?.click()}
+                  />
+                }
+              >
+                <Upload className="size-4 mr-2" />
+                Import Session
               </TooltipTrigger>
               <TooltipContent>Restore a session from a downloaded state file</TooltipContent>
             </Tooltip>
@@ -137,41 +199,47 @@ export function LaunchCard({
                       </div>
                       <div className="flex items-center shrink-0 ml-1">
                         <Tooltip>
-                          <TooltipTrigger>
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              className="cursor-pointer size-5"
-                              onClick={() => onLaunch(session.id)}
-                            >
-                              <ChevronRight className="size-3" />
-                            </Button>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                className="cursor-pointer size-5"
+                                onClick={() => onLaunch(session.id)}
+                              />
+                            }
+                          >
+                            <ChevronRight className="size-3" />
                           </TooltipTrigger>
                           <TooltipContent>Resume session</TooltipContent>
                         </Tooltip>
                         <Tooltip>
-                          <TooltipTrigger>
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              className="cursor-pointer size-5 opacity-0 group-hover:opacity-100 transition-opacity"
-                              onClick={() => onTogglePin(session.id)}
-                            >
-                              {session.pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
-                            </Button>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                className="cursor-pointer size-5 opacity-0 group-hover:opacity-100 transition-opacity"
+                                onClick={() => onTogglePin(session.id)}
+                              />
+                            }
+                          >
+                            {session.pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
                           </TooltipTrigger>
                           <TooltipContent>{session.pinned ? "Unpin session" : "Pin session"}</TooltipContent>
                         </Tooltip>
                         <Tooltip>
-                          <TooltipTrigger>
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              className="cursor-pointer size-5 text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
-                              onClick={() => onDeleteSession(session.id)}
-                            >
-                              <Trash2 className="size-3" />
-                            </Button>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                className="cursor-pointer size-5 text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
+                                onClick={() => onDeleteSession(session.id)}
+                              />
+                            }
+                          >
+                            <Trash2 className="size-3" />
                           </TooltipTrigger>
                           <TooltipContent>Delete session</TooltipContent>
                         </Tooltip>

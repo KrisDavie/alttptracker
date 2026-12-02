@@ -5,7 +5,7 @@ import { useTheme } from "@/hooks/useTheme";
 import type { SettingsState } from "@/store/settingsSlice";
 import { getPresetById, resolvePresetFromSlug } from "@/data/launcherPresets";
 import ItemsData from "@/data/itemData";
-import { getSessions, createSession, deleteSession, togglePin, MAX_SESSIONS, type TrackerSession } from "@/lib/sessionManager";
+import { getSessions, createSession, deleteSession, clearUnpinnedSessions, togglePin, MAX_SESSIONS, type TrackerSession } from "@/lib/sessionManager";
 import { idbDriver } from "@/lib/idbDriver";
 import { parseSnapshotJson, importSnapshotToNewSession } from "@/lib/stateSnapshot";
 import { loadLauncherPrefs, saveLauncherPrefs, buildLauncherPrefs, applyLauncherPrefs, loadRecentSprites, pushRecentSprite, buildPresetIDBState, loadAutotrackPrefs, saveAutotrackPrefs } from "@/lib/launchHelpers";
@@ -247,6 +247,11 @@ const LaunchPage: React.FC = () => {
     setSessions(await getSessions());
   }, []);
 
+  const handleClearSessions = useCallback(async () => {
+    await clearUnpinnedSessions();
+    setSessions(await getSessions());
+  }, []);
+
   const handleTogglePin = useCallback(async (id: string) => {
     await togglePin(id);
     setSessions(await getSessions());
@@ -312,6 +317,7 @@ const LaunchPage: React.FC = () => {
             canCreateSession={canCreateSession}
             onLaunch={launchTracker}
             onDeleteSession={handleDeleteSession}
+            onClearSessions={handleClearSessions}
             onTogglePin={handleTogglePin}
             onRestoreFile={handleRestoreFile}
           />

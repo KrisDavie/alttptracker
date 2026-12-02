@@ -1,5 +1,5 @@
 import type { SettingsState } from "@/store/settingsSlice";
-import { deleteSessionStoreData } from "@/lib/idbDriver";
+import { deleteMultipleSessionStoreData, deleteSessionStoreData } from "@/lib/idbDriver";
 
 export interface TrackerSession {
   id: string;
@@ -114,6 +114,37 @@ export async function deleteSession(id: string): Promise<void> {
   });
   // Also clean up redux-remember keys for this session in IndexedDB
   await deleteSessionStoreData(id);
+}
+
+export function getUnpinnedSessionIds(sessions: TrackerSession[]): string[] {
+  return sessions.filter((session) => !session.pinned).map((session) => session.id);
+}
+
+export async function clearUnpinnedSessions(): Promise<number> {
+  const db = await openDB();
+  const ids = await new Promise<string[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    let unpinnedIds: string[] = [];
+
+    tx.oncomplete = () => resolve(unpinnedIds);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Transaction aborted"));
+
+    const getReq = store.getAll();
+    getReq.onsuccess = () => {
+      unpinnedIds = getUnpinnedSessionIds(getReq.result as TrackerSession[]);
+      for (const id of unpinnedIds) {
+        store.delete(id);
+      }
+    };
+    getReq.onerror = () => reject(getReq.error);
+  });
+
+  if (ids.length > 0) {
+    await deleteMultipleSessionStoreData(ids);
+  }
+  return ids.length;
 }
 
 export async function touchSession(id: string): Promise<void> {
