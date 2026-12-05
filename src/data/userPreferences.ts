@@ -26,6 +26,7 @@ export const REMEMBERED_SETTINGS = [
   "chestTooltipTimeout",
   "showConnectionLinesOnHover",
   "spriteName",
+  "spriteFromRom",
   "entranceLabelsMode",
   "showInsetBossSquare",
   "useOldStyleDungeonSquares",
