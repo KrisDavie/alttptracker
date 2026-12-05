@@ -238,7 +238,7 @@ export const initialState: SettingsState = {
   newInstanceOnRefresh: false,
   autotrackSyncItems: true,
   autotrackSyncKeys: true,
-  clickToOpenChestTooltips: true,
+  clickToOpenChestTooltips: false,
   chestTooltipTimeout: 10,
   connectionLineColor: "#ff00f9ff",
   spriteName: "link",
